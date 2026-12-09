@@ -40,7 +40,8 @@ import {
 } from './selfupdate.mjs'
 import { homedir, tmpdir } from 'node:os'
 import { mkdirSync, readFileSync, realpathSync } from 'node:fs'
-import { readFile, realpath, stat } from 'node:fs/promises'
+import { readFile, realpath, rm, stat } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
 import { isAbsolute, join, relative, resolve as resolvePath } from 'node:path'
 import { openRemote, proxyError, vetTarget, PROXY_UA } from './net.mjs'
 import { probeUrl, renderPage } from './page.mjs'
@@ -564,6 +565,35 @@ function elevenKey() {
 const VOICE_ID = process.env.JARVIS_VOICE_ID ?? 'JBFqnCBsd6RMkjVDRZzb'
 
 /**
+ * The Mac's own voice, rendered here rather than in the browser.
+ *
+ * speechSynthesis in Safari on older macOS often never starts (no user gesture,
+ * a wedged engine), and without an ElevenLabs key the page's fallback — this
+ * endpoint — used to have nothing to offer, so JARVIS went mute. `say` renders
+ * the same system voices to a WAV the page plays like any other audio, which
+ * also keeps the reactor, barge-in and echo filtering working.
+ */
+const MAC_SPEECH = process.platform === 'darwin' && process.env.JARVIS_MAC_SPEECH !== '0'
+const MAC_VOICE = process.env.JARVIS_MAC_VOICE ?? (LANG === 'tr' ? 'Yelda' : 'Daniel')
+
+function macSpeech(text) {
+  const out = join(tmpdir(), `jarvis-say-${process.pid}-${Date.now()}.wav`)
+  return new Promise((resolve, reject) => {
+    execFile(
+      'say',
+      ['-v', MAC_VOICE, '-r', '185', '--file-format=WAVE', '--data-format=LEI16@22050', '-o', out, '--', text.slice(0, 2000)],
+      { timeout: 20_000 },
+      (err) => {
+        if (err) return reject(err)
+        readFile(out)
+          .then(resolve, reject)
+          .finally(() => rm(out, { force: true }).catch(() => {}))
+      },
+    )
+  })
+}
+
+/**
  * Where /file is permitted to read from, and how big a read may get.
  *
  * The roots are realpath'd once at boot so the containment check below compares
@@ -793,8 +823,15 @@ const handleRequest = async (req, res) => {
     // without one it falls back to the browser's own recogniser and voice, so a
     // student with nothing configured still has a working assistant.
     const eleven = Boolean(elevenKey())
+    // Speech out also works without a key on a Mac: /tts falls back to the
+    // system voice through `say` (see macSpeech). Reported as available so the
+    // page uses it from the first sentence — browsers that block or break
+    // speechSynthesis (Safari on older macOS) would otherwise lose that line.
+    const tts = eleven || MAC_SPEECH
     res.writeHead(200, { ...cors, 'content-type': 'application/json' })
-    return res.end(JSON.stringify({ ok: true, tts: eleven, stt: eleven }))
+    return res.end(
+      JSON.stringify({ ok: true, tts, stt: eleven, voice: eleven ? 'ElevenLabs' : tts ? MAC_VOICE : '' }),
+    )
   }
 
   // Serve local image files to the page. Screenshots and generated art land on
@@ -918,7 +955,7 @@ const handleRequest = async (req, res) => {
 
   if (req.method === 'POST' && req.url === '/tts') {
     const key = elevenKey()
-    if (!key) {
+    if (!key && !MAC_SPEECH) {
       res.writeHead(503, cors)
       return res.end('no elevenlabs key')
     }
@@ -950,6 +987,17 @@ const handleRequest = async (req, res) => {
     if (!text) {
       res.writeHead(400, cors)
       return res.end('no text')
+    }
+    if (!key) {
+      try {
+        const wav = await macSpeech(String(text))
+        res.writeHead(200, { ...cors, 'content-type': 'audio/wav', 'cache-control': 'no-cache' })
+        return res.end(wav)
+      } catch (err) {
+        console.warn(`[jarvis] system voice failed: ${err.message}`)
+        res.writeHead(502, cors)
+        return res.end('system voice failed')
+      }
     }
     try {
       const upstream = await fetch(
