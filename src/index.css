@@ -1898,3 +1898,111 @@ kbd {
   transform: scaleX(-1);
   background: #000;
 }
+
+/* ------------------------------------------------------------------ map blade
+   One canvas of tiles plus a few DOM overlays (see src/ui/MapView.tsx). The
+   pin's pulse is a CSS animation on a tiny element so the canvas can stop
+   drawing entirely once the flight lands. */
+.mp {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #03080d;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.mp-canvas { display: block; position: absolute; inset: 0 }
+.mp-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(1, 6, 12, 0.72) 100%);
+}
+.mp-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 500ms ease;
+  will-change: transform;
+}
+.mp-landed .mp-pin { opacity: 1 }
+.mp-dot {
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px rgba(3, 8, 13, 0.9), 0 0 14px var(--accent);
+}
+.mp-ring {
+  position: absolute;
+  left: -30px;
+  top: -30px;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  opacity: 0;
+}
+.mp-landed .mp-ring { animation: mp-pulse 2s ease-out infinite }
+.mp-landed .mp-ring-2 { animation-delay: 1s }
+@keyframes mp-pulse {
+  0%   { transform: scale(0.15); opacity: 0.95 }
+  100% { transform: scale(1.6);  opacity: 0 }
+}
+.mp-card {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  max-width: min(70%, 420px);
+  padding: 10px 14px 11px;
+  background: rgba(3, 9, 14, 0.82);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-left: 3px solid var(--accent);
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 450ms ease 150ms, transform 450ms ease 150ms;
+}
+.mp-landed .mp-card { opacity: 1; transform: none }
+.mp-name {
+  font-size: 22px;
+  line-height: 1.15;
+  color: color-mix(in srgb, var(--accent) 70%, white);
+  text-shadow: 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.mp-label { margin-top: 3px; font-size: 13px; opacity: 0.85 }
+.mp-coord {
+  margin-top: 6px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  opacity: 0.55;
+  font-variant-numeric: tabular-nums;
+}
+.mp-dist { margin-top: 6px; font-size: 12px }
+.mp-km { color: var(--accent) }
+.mp-dim { opacity: 0.5; font-size: 10px }
+.mp-attr {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  font-size: 9px;
+  opacity: 0.5;
+  pointer-events: none;
+}
+.mp-offline {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  opacity: 0.7;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mp-landed .mp-ring { animation: none; opacity: 0.6 }
+}

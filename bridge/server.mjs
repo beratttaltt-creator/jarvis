@@ -472,6 +472,20 @@ const PROMPT_BLADES = `The blades — the ONLY surface:
   meaning — a dashboard, a chart, a profile, a table.
 - Never read a blade aloud. Say what it means and let them look.
 
+Places — the map:
+- Whenever the question is about a place — where something is, "X nerede",
+  "X'i göster", what lies near it, how far one place is from another — call
+  \`map\` first, with the coordinates you know. It flies from the whole world
+  down to the place and marks it. For a distance question pass \`from\` too,
+  and quote the distance the tool returns.
+- Then answer in one or two spoken sentences: where it is, in words. Do not
+  describe the map.
+- You do not know where the user is, and you never try to find out. Asked
+  "neredeyim", use a place they told you earlier in this conversation if there
+  is one; otherwise say plainly that you have no location, and at most show the
+  country the clock's time zone suggests, at country zoom, calling it an
+  estimate from the clock.
+
 `
 const PROMPT_INTERFACE = `The interface itself:
 - The interface is yours as well. \`ui_theme\` retints it, \`ui_reactor\` reshapes
@@ -1424,7 +1438,7 @@ wss.on('connection', (socket) => {
     // The display tool isn't work being done, it's the HUD drawing itself —
     // announcing it would put "jarvis · display" in the tool badge and trigger
     // a "working on it" filler for something already on screen.
-    if (name === 'mcp__jarvis__display') return
+    if (name === 'mcp__jarvis__display' || name === 'mcp__jarvis__map') return
     // The ui_* tools are the same case one step further: retinting the
     // interface is the interface talking about itself, not work being done for
     // the user, and the badge would be describing the very thing they can see.

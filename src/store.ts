@@ -36,16 +36,31 @@ export type Panel = {
  * reactor. So blades own their own geometry, stack rather than replace each
  * other, and can be pulled forward or thrown full screen by the user.
  */
+export type MapPlace = { name: string; lat: number; lon: number }
+
+export type MapTarget = MapPlace & {
+  /** Web-mercator zoom of the place; absent when a route frames the view. */
+  zoom?: number
+  /** One line under the name. */
+  label?: string
+  /** Start of a route, for "how far" questions. */
+  from?: MapPlace
+  /** Great-circle distance from `from`, computed by the bridge. */
+  distanceKm?: number
+}
+
 export type Blade = {
   id: string
   title: string
-  kind: 'article' | 'image' | 'gallery' | 'video' | 'embed' | 'markup' | 'camera'
+  kind: 'article' | 'image' | 'gallery' | 'video' | 'embed' | 'markup' | 'camera' | 'map'
   /** article / image / video / embed. */
   url?: string
   /** gallery. */
   images?: string[]
   /** markup — sanitised exactly as a panel body is. */
   html?: string
+  /** map: the place to fly to, and optionally where a route starts. */
+  map?: MapTarget
   /** article only: the words restyled, or the real page. */
   mode?: 'reader' | 'live'
   size: 'compact' | 'tall' | 'wide' | 'full'

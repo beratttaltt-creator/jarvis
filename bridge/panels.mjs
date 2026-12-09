@@ -313,6 +313,105 @@ the bytes — it does not know whether the user asked to read this or merely to
 see it, what is already on screen, or whether the point was the picture or the
 argument. You know those things. Overrule it whenever you have reason to.`
 
+// ---------------------------------------------------------------------------
+// Map
+// ---------------------------------------------------------------------------
+
+const MAP_DESCRIPTION = `Fly the map to a place — the answer to any "where" question.
+
+Opens a map blade that starts on the whole world, flies to the place, drops a
+pulsing marker on it and names it. Use it whenever the question is about a
+place: where a city, country, region, mountain, sea, landmark or building is
+("İstanbul nerede?", "Kapadokya'yı göster"), what is near something, or how far
+one place is from another. Prefer it to a picture or an article for these.
+
+You supply the coordinates yourself, from what you know: decimal degrees,
+latitude north positive, longitude east positive. Be accurate — the marker
+lands exactly where you say.
+
+zoom is the scale of the place, not a detail level you want:
+  2 continent · 4 large country · 5-6 country · 7-8 region or province ·
+  10-11 city · 13 district · 15 neighbourhood · 17 a single building.
+
+For "how far" questions give \`from\` as well: the map draws the great-circle
+route between the two and frames both, and this tool returns the distance —
+quote that figure rather than estimating your own.
+
+The user's own position is unknown. Never pass a guess as \`from\` or as the
+target and present it as where they are.
+
+After calling it, answer in one or two spoken sentences. Do not describe the
+map — they are watching it.`
+
+/** Accepts 41.0 or "41.0": a model occasionally quotes its numbers. */
+const num = (lo, hi) => z.coerce.number().min(lo).max(hi)
+
+const placeSchema = {
+  name: z.string().describe('The place, as the user would say it: "Kapadokya", "Tokyo".'),
+  lat: num(-90, 90).describe('Latitude in decimal degrees, north positive.'),
+  lon: num(-180, 180).describe('Longitude in decimal degrees, east positive.'),
+}
+
+const mapSchema = {
+  ...placeSchema,
+  zoom: num(1, 18)
+    .optional()
+    .catch(undefined)
+    .describe('Scale of the place: 2 continent, 5 country, 8 region, 11 city, 15 street, 17 building.'),
+  label: z
+    .string()
+    .optional()
+    .catch(undefined)
+    .describe('One short line under the name: "Nevşehir, Türkiye" or "Japonya\'nın başkenti".'),
+  from: z
+    .object(placeSchema)
+    .optional()
+    .catch(undefined)
+    .describe('A second place, for distance questions. A route is drawn from it to the target.'),
+  hold: z
+    .enum(['turn', 'sticky'])
+    .optional()
+    .catch(undefined)
+    .describe('turn = closes when the user next speaks. sticky = stays until replaced.'),
+}
+
+/** Great-circle distance in kilometres. */
+export function haversineKm(a, b) {
+  const rad = Math.PI / 180
+  const dLat = (b.lat - a.lat) * rad
+  const dLon = (b.lon - a.lon) * rad
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2
+  return 2 * 6371.0088 * Math.asin(Math.min(1, Math.sqrt(h)))
+}
+
+/** Shape a `map` call into the blade the face renders. Exported for tests. */
+export function mapBlade(args, id) {
+  const place = (p) => ({
+    name: String(p.name ?? '').trim().slice(0, 80),
+    lat: Number(p.lat),
+    lon: Number(p.lon),
+  })
+  const target = place(args)
+  const from = args.from ? place(args.from) : undefined
+  const distanceKm = from ? Math.round(haversineKm(from, target)) : undefined
+  return {
+    id,
+    title: (target.name || 'KONUM').toLocaleUpperCase('tr-TR'),
+    kind: 'map',
+    map: {
+      ...target,
+      zoom: args.zoom ?? (from ? undefined : 11),
+      label: args.label ? String(args.label).trim().slice(0, 120) : undefined,
+      from,
+      distanceKm,
+    },
+    size: 'wide',
+    hold: args.hold ?? 'turn',
+  }
+}
+
 /**
  * @param {(panel: object) => void} emit - pushes the panel to the browser
  * @param {(blade: object) => void} emitBlade - pushes a blade to the browser
@@ -338,7 +437,7 @@ export function displayServer(emit, emitBlade, { camera = true } = {}) {
     version: '1.0.0',
     instructions:
       'The JARVIS heads-up display. Use `display` to put content on screen ' +
-      'alongside what you say.',
+      'alongside what you say, and `map` to fly to any place the user asks about.',
     // Never defer this behind tool search — if the model has to go looking for
     // it, it won't occur to it to show anything.
     alwaysLoad: true,
@@ -430,6 +529,25 @@ export function displayServer(emit, emitBlade, { camera = true } = {}) {
         }
         emitBlade(blade)
         return { content: [{ type: 'text', text: `Open on the blades as "${blade.title}".` }] }
+      }),
+
+      tool('map', MAP_DESCRIPTION, mapSchema, async (args) => {
+        const blade = mapBlade(args, `m${Date.now().toString(36)}-${(seq++).toString(36)}`)
+        if (!blade.map.name) return refuse('Not shown: `name` is empty.')
+        emitBlade(blade)
+        const km = blade.map.distanceKm
+        return {
+          content: [
+            {
+              type: 'text',
+              text:
+                `Map on screen, flying to ${blade.map.name}.` +
+                (km !== undefined
+                  ? ` Great-circle distance from ${blade.map.from.name}: ${km} km (straight line, not by road).`
+                  : ''),
+            },
+          ],
+        }
       }),
 
       tool(

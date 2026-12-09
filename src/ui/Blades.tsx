@@ -5,6 +5,7 @@ import { BRIDGE_HTTP_URL, t as tr } from '../config'
 import { sanitisePanelHtml } from './sanitise'
 import { frameSpan, peaceScroll, pinchCount } from '../lib/hands'
 import * as camera from '../lib/camera'
+import { MapView } from './MapView'
 
 /**
  * The blades.
@@ -159,6 +160,7 @@ const CameraView = memo(function CameraView() {
 
 const Body = memo(function Body({ blade }: { blade: Blade }) {
   if (blade.kind === 'camera') return <CameraView />
+  if (blade.kind === 'map' && blade.map) return <MapView target={blade.map} />
 
   if (blade.kind === 'article' && blade.url) {
     return (
