@@ -181,7 +181,12 @@ export function decideTool(name, allowWrites = false) {
  */
 export function builtinTools(allowWrites = false) {
   const reads = ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'ToolSearch']
-  return allowWrites ? [...reads, 'Bash', 'Write', 'Edit', 'NotebookEdit'] : reads
+  // With writes on, JARVIS is a working assistant: he can load the user's
+  // skills and hand long work to sub-agents (bridge/assistant.mjs). Every tool a
+  // sub-agent calls still passes the same PreToolUse policy hook.
+  return allowWrites
+    ? [...reads, 'Bash', 'Write', 'Edit', 'NotebookEdit', 'Skill', 'Agent']
+    : reads
 }
 
 // ---------------------------------------------------------------------------

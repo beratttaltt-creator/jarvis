@@ -136,6 +136,31 @@ export function setInterfaceIdle(idle: boolean) {
   }
 }
 
+/**
+ * Uncaught errors in the interface go to the bridge, which logs them and — for
+ * anything that looks like a bug — starts a self-repair (bridge/assistant.mjs).
+ * Rate-limited here too: a render loop can throw hundreds of times a second.
+ */
+const reportedErrors = new Map<string, number>()
+function reportClientError(message: string, detail: string) {
+  const key = message.slice(0, 120)
+  const now = Date.now()
+  if (now - (reportedErrors.get(key) ?? 0) < 60_000) return
+  reportedErrors.set(key, now)
+  if (socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: 'client-error', message, detail }))
+  }
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('error', (e) => {
+    reportClientError(String(e.message || 'error'), `${e.filename}:${e.lineno}:${e.colno}\n${e.error?.stack ?? ''}`)
+  })
+  window.addEventListener('unhandledrejection', (e) => {
+    const r = e.reason as { message?: string; stack?: string } | undefined
+    reportClientError(String(r?.message ?? r ?? 'unhandled rejection'), String(r?.stack ?? ''))
+  })
+}
+
 let onInterfaceUpdate: (() => void) | null = null
 export function watchInterfaceUpdate(fn: () => void) {
   onInterfaceUpdate = fn
@@ -329,7 +354,16 @@ function connect(): Promise<WebSocket> {
         if (!plannedRestart) onConnection?.('lost')
         // A planned restart comes back within a couple of seconds; start
         // dialling from the first rung rather than wherever the backoff was.
-        if (plannedRestart) attempt = 0
+        // If it does not come back, stop pretending it was planned.
+        if (plannedRestart) {
+          attempt = 0
+          window.setTimeout(() => {
+            if (plannedRestart && socket === null) {
+              plannedRestart = false
+              onConnection?.('lost')
+            }
+          }, 15_000)
+        }
         scheduleReconnect()
       }
     }

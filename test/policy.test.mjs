@@ -117,7 +117,12 @@ test('only the built-ins JARVIS uses are offered', () => {
   assert.deepEqual(ro.filter((t) => ['Bash', 'Write', 'Edit'].includes(t)), [])
   for (const absent of ['Agent', 'Task', 'CronCreate', 'RemoteTrigger', 'SendMessage', 'AskUserQuestion', 'Skill']) {
     assert.ok(!ro.includes(absent), `${absent} should not be offered`)
+  }
+  // With writes JARVIS is a working assistant: skills and sub-agents, nothing more.
+  for (const absent of ['Task', 'CronCreate', 'RemoteTrigger', 'SendMessage', 'AskUserQuestion']) {
     assert.ok(!builtinTools(true).includes(absent), `${absent} should not be offered with writes`)
   }
   assert.ok(builtinTools(true).includes('Bash'))
+  assert.ok(builtinTools(true).includes('Skill'))
+  assert.ok(builtinTools(true).includes('Agent'))
 })

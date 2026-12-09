@@ -171,7 +171,10 @@ export function watchRestart(broadcast) {
  */
 export function watchInterface(broadcast) {
   let timer
-  const changed = () => {
+  const changed = (_event, file) => {
+    // Editors write swap and backup files beside the real ones; only source
+    // files mean the interface changed.
+    if (file && !/\.(tsx?|css|html|json|svg)$/.test(String(file))) return
     clearTimeout(timer)
     timer = setTimeout(() => {
       console.log('[jarvis] interface code changed — it will reload when idle')

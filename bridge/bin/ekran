@@ -1,0 +1,45 @@
+#!/bin/bash
+# ekran — JARVIS's hands and eyes on the Mac screen.
+#
+#   ekran shot [file]        screenshot (scaled so 1 image pixel = 1 click point);
+#                            prints the file path and the screen size
+#   ekran size               screen size in points
+#   ekran click X Y          left click        ekran dclick X Y   double click
+#   ekran rclick X Y         right click       ekran move X Y     move the pointer
+#   ekran drag X1 Y1 X2 Y2   drag with the left button
+#   ekran scroll DY [DX]     scroll; negative DY scrolls down
+#   ekran type "metin"       type text (any Unicode, via the clipboard)
+#   ekran key cmd+shift+t    key combination; names: return tab esc space delete
+#                            up down left right home end pageup pagedown f1..f12
+#   ekran open "Uygulama"    open / bring an app to the front
+#   ekran front              name of the frontmost app and its window title
+#
+# Needs macOS permissions for the app that started JARVIS (Terminal or VS Code):
+# Screen Recording (for shot) and Accessibility (for clicks and keys).
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+cmd="${1:-}"
+[ $# -gt 0 ] && shift
+
+size() { osascript -l JavaScript "$here/ekran.js" size; }
+
+case "$cmd" in
+  shot)
+    out="${1:-${TMPDIR:-/tmp}/jarvis-ekran-$(date +%s).png}"
+    screencapture -x -t png "$out"
+    read -r w h <<<"$(size)"
+    # Retina captures are 2x; scale to points so coordinates line up with clicks.
+    pw=$(sips -g pixelWidth "$out" | awk '/pixelWidth/{print $2}')
+    if [ "$pw" != "$w" ]; then sips --resampleWidth "$w" "$out" >/dev/null; fi
+    echo "$out ${w}x${h}"
+    ;;
+  open)
+    open -a "$1"
+    ;;
+  ''|-h|--help|help)
+    sed -n '2,20p' "$0"
+    ;;
+  *)
+    osascript -l JavaScript "$here/ekran.js" "$cmd" "$@"
+    ;;
+esac

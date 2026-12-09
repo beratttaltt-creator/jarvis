@@ -22,6 +22,13 @@ import { uiServer } from './ui.mjs'
 import { chromeAvailable, chromeServer } from './chrome.mjs'
 import { visionServer } from './vision.mjs'
 import {
+  AGENTS,
+  assistantPrompt,
+  recentRepairs,
+  reportError,
+  skillsPlugin,
+} from './assistant.mjs'
+import {
   RESUME,
   activity,
   forgetSession,
@@ -310,6 +317,14 @@ const TOOL_ROOTS = fileRoots({
  * including the ones the CLI would otherwise approve on its own without
  * consulting canUseTool — see policy.mjs for the measurement.
  */
+/** What a self-repair session gets: JARVIS's own model, tools and policy. */
+const REPAIR_OPTIONS = ALLOW_WRITES
+  ? { model: MODEL, hooks: { PreToolUse: [{ hooks: [(input) => enforcePolicy(input)] }] }, tools: builtinTools(true) }
+  : null
+
+/** Berat's skills, copied into a local plugin once per start. */
+const SKILLS_PLUGIN = ALLOW_WRITES ? skillsPlugin() : null
+
 const enforcePolicy = async (input) => {
   const verdict = checkToolUse(input.tool_name, input.tool_input, {
     allowWrites: ALLOW_WRITES,
@@ -1397,7 +1412,19 @@ wss.on('connection', (socket) => {
       // of input tokens on every turn. Replacing it makes the persona stick,
       // keeps answers short enough to speak, and cuts cost per turn.
       // Read per connection: the memory section changes as JARVIS learns.
-      systemPrompt: SYSTEM_PROMPT + selfPrompt({ allowWrites: ALLOW_WRITES }),
+      systemPrompt:
+        SYSTEM_PROMPT +
+        assistantPrompt({ allowWrites: ALLOW_WRITES }) +
+        selfPrompt({ allowWrites: ALLOW_WRITES }) +
+        recentRepairs(),
+      // Berat's installed skills and the sub-agents (bridge/assistant.mjs).
+      ...(ALLOW_WRITES
+        ? {
+            plugins: SKILLS_PLUGIN ? [SKILLS_PLUGIN] : [],
+            skills: 'all',
+            agents: AGENTS,
+          }
+        : {}),
       // Run from JARVIS's own workspace rather than the home directory. MCP
       // discovery does not depend on it — settingSources is empty and the
       // servers are passed in explicitly above — and file tools resolve
@@ -1431,7 +1458,9 @@ wss.on('connection', (socket) => {
       // without this line nothing in the project has a say at all.
       model: MODEL,
       effort: EFFORT,
-      maxTurns: 24,
+      // Room for real work — research, documents, screen control — not just a
+      // quick answer. The spoken reply stays short regardless (PROMPT_CORE).
+      maxTurns: ALLOW_WRITES ? 80 : 24,
       // Nothing resumes a JARVIS session — every socket starts a new one — so
       // the transcript the SDK writes by default is only ever a record: every
       // question, every tool result (a page JARVIS read, a mail it opened, a
@@ -1568,6 +1597,14 @@ wss.on('connection', (socket) => {
                 `[jarvis] turn failed: ${msg.subtype}`,
                 msg.errors ?? '',
               )
+              reportError(
+                {
+                  source: 'turn',
+                  message: `turn failed: ${msg.subtype}`,
+                  detail: JSON.stringify(msg.errors ?? ''),
+                },
+                REPAIR_OPTIONS,
+              )
               sendTurn({
                 type: 'error',
                 message: RESULT_FAILURES[msg.subtype] ?? RESULT_FAILURES.default,
@@ -1602,6 +1639,10 @@ wss.on('connection', (socket) => {
       }
     } catch (err) {
       console.error('[jarvis] session error:', err)
+      reportError(
+        { source: 'session', message: String(err?.message ?? err), detail: err?.stack ?? '' },
+        REPAIR_OPTIONS,
+      )
       // A session that cannot be resumed would fail the same way on every
       // reconnect. Forget it so the next connection starts fresh.
       if (resuming) forgetSession()
@@ -1657,6 +1698,18 @@ wss.on('connection', (socket) => {
     // The interface saying whether it is idle — the signal that it is safe to
     // restart for an update without cutting anyone off.
     if (msg.type === 'idle') activity.interfaceIdle(socket, msg.idle === true)
+
+    // An error in the interface, for the self-repair loop (bridge/assistant.mjs).
+    if (msg.type === 'client-error' && typeof msg.message === 'string') {
+      reportError(
+        {
+          source: 'interface',
+          message: msg.message.slice(0, 300),
+          detail: typeof msg.detail === 'string' ? msg.detail.slice(0, 2000) : '',
+        },
+        REPAIR_OPTIONS,
+      )
+    }
 
     if (msg.type === 'reply' && typeof msg.id === 'string') {
       const slot = waiting.get(msg.id)
