@@ -116,8 +116,29 @@ export const BACKEND: 'bridge' | 'direct' = choice(
  * `wss://` maps to `https://` on its own, which is why this is a prefix swap
  * rather than a hardcoded scheme.
  */
-export const BRIDGE_WS_URL = str(import.meta.env.VITE_BRIDGE_URL) ?? 'ws://localhost:8787'
-export const BRIDGE_HTTP_URL = BRIDGE_WS_URL.replace(/^ws/, 'http')
+//
+// Opened from anywhere but this machine — the phone, over the tailnet and
+// `tailscale serve` — "localhost" would be the phone itself. There the page
+// talks to the bridge through its own origin instead: the Vite dev server
+// proxies /ws and the bridge's HTTP endpoints to 127.0.0.1:8787 (see
+// vite.config.ts), so the bridge itself never leaves loopback. On localhost
+// nothing changes. An explicit VITE_BRIDGE_URL still wins everywhere.
+const LOOPBACK_NAMES = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
+const EXPLICIT_BRIDGE = str(import.meta.env.VITE_BRIDGE_URL)
+const SAME_ORIGIN_BRIDGE =
+  !EXPLICIT_BRIDGE &&
+  typeof location !== 'undefined' &&
+  /^https?:$/.test(location.protocol) &&
+  !LOOPBACK_NAMES.has(location.hostname)
+
+export const BRIDGE_WS_URL =
+  EXPLICIT_BRIDGE ??
+  (SAME_ORIGIN_BRIDGE
+    ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`
+    : 'ws://localhost:8787')
+export const BRIDGE_HTTP_URL = SAME_ORIGIN_BRIDGE
+  ? location.origin
+  : BRIDGE_WS_URL.replace(/^ws/, 'http')
 
 /**
  * Speech output engine.
