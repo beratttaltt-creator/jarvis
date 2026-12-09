@@ -637,6 +637,18 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
   let lastWake = 0
   let lastAlive = Date.now()
   let silenceTimer: ReturnType<typeof setTimeout> | null = null
+  // Safari hands back results it has already delivered — the final version of
+  // a sentence we sent a second ago, or a whole session's worth after a
+  // restart. Taken at face value that sentence is new speech while he thinks:
+  // it cut his answer off and asked the same question again. So remember how
+  // many words of each result have been used, and only ever take what is new.
+  let seen: number[] = []
+  let spent: number[] = []
+  let lastSent = ''
+  let lastSentAt = 0
+  // Safari stops listening while its window is hidden ("Page is not visible
+  // to user"). That is not a refusal: wait, and pick up again when it shows.
+  let hidden = false
 
   /** Same assembly rules as the premium path — a pause is not a full stop. */
   const assemble = makeAssembler({
@@ -660,6 +672,7 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
 
   const reset = () => {
     clearSilence()
+    spent = seen.slice()
     settled = ''
     interim = ''
     started = false
@@ -675,6 +688,12 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
       drop('echo of his own voice')
       return
     }
+    if (isRepeat(text)) {
+      drop('the same sentence again')
+      return
+    }
+    lastSent = text
+    lastSentAt = Date.now()
     diag.heard = text
     diag.heardAt = Date.now()
     if (mode === 'wake') {
@@ -703,6 +722,14 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
     silenceTimer = setTimeout(emit, 900)
   }
 
+  /** Everything in this was already sent a moment ago. */
+  const isRepeat = (text: string) => {
+    if (!lastSent || Date.now() - lastSentAt > 6000) return false
+    const mine = new Set(norm(lastSent).split(' '))
+    const words = norm(text).split(' ').filter(Boolean)
+    return words.length > 0 && words.every((w) => mine.has(w))
+  }
+
   const onResult = (e: any) => {
     touch()
     const mode = h.mode()
@@ -714,9 +741,12 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
     let fresh = ''
     interim = ''
     for (let i = e.resultIndex; i < e.results.length; i++) {
-      const chunk = e.results[i][0].transcript as string
-      if (e.results[i].isFinal) fresh += chunk
-      else interim += chunk
+      const words = String(e.results[i][0].transcript).trim().split(/\s+/).filter(Boolean)
+      seen[i] = words.length
+      const chunk = words.slice(spent[i] ?? 0).join(' ')
+      if (!chunk) continue
+      if (e.results[i].isFinal) fresh += ` ${chunk}`
+      else interim += ` ${chunk}`
     }
     const heard = `${settled}${fresh} ${interim}`.replace(/\s+/g, ' ').trim()
     if (!heard) return
@@ -741,6 +771,13 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
 
     settled += fresh
     const full = `${settled} ${interim}`.replace(/\s+/g, ' ').trim()
+    if (mode === 'guard' && !barged && isRepeat(full) && !OVERRIDE.test(full)) {
+      // The recogniser finishing the sentence it already gave us — not him
+      // talking over the answer.
+      settled = ''
+      interim = ''
+      return
+    }
     if (!started || (mode === 'guard' && !barged)) {
       const words = full.split(/\s+/).filter(Boolean).length
       if (mode === 'guard') {
@@ -782,6 +819,8 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
     rec.interimResults = true
     rec.lang = SPEECH_LANG
     rec.onstart = () => {
+      seen = []
+      spent = []
       running = true
       diag.running = true
       diag.sessions++
@@ -803,6 +842,9 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
           'Speech recognition is not allowed — on a Mac turn on Dictation (System Settings → Keyboard), allow speech recognition for this site, then reload.',
           'Ses tanıma kapalı — Mac’te Dikte’yi açın (Sistem Tercihleri → Klavye → Dikte), bu siteye ses tanıma izni verin ve sayfayı yenileyin.',
         ))
+      } else if (ev.error === 'not-allowed' && (document.hidden || /visible/i.test(ev.message ?? ''))) {
+        hidden = true
+        drop('paused while the window is hidden')
       } else if (ev.error === 'not-allowed') {
         stopped = true
         diag.running = false
@@ -814,7 +856,7 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
       diag.running = false
       touch()
       rec = null
-      if (!stopped) setTimeout(spin, 80)
+      if (!stopped && !hidden) setTimeout(spin, 80)
     }
     try {
       rec.start()
@@ -824,12 +866,26 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
     }
   }
 
+  const shown = () => {
+    if (document.hidden || !hidden) return
+    hidden = false
+    spin()
+  }
+  document.addEventListener('visibilitychange', shown)
+  window.addEventListener('focus', shown)
+
   spin()
 
   // The heartbeat. If nothing has been heard from the engine for a while it has
   // gone quiet on us — tear it down and build a fresh one.
   const health = setInterval(() => {
     if (stopped) return
+    if (hidden) {
+      // A window behind another one can be visible again without telling us.
+      hidden = false
+      spin()
+      return
+    }
     const idle = Date.now() - lastAlive
     diag.idleMs = idle
     if (idle < 15000) return
@@ -850,6 +906,8 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
     stop: () => {
       stopped = true
       clearInterval(health)
+      document.removeEventListener('visibilitychange', shown)
+      window.removeEventListener('focus', shown)
       clearSilence()
       assemble.cancel()
       diag.running = false

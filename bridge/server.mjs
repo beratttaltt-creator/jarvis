@@ -195,7 +195,16 @@ const DISABLED = new Set(
  * The orchestrator model. Override with JARVIS_MODEL to trade quality for pace
  * — claude-sonnet-5 is noticeably snappier on camera if Opus feels slow.
  */
-const MODEL = process.env.JARVIS_MODEL ?? 'claude-opus-5'
+/** "[Now: Thursday, 10 December 2026, 04:25 (Europe/Istanbul)]" in the user's language. */
+function clockNote() {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const when = new Date().toLocaleString(LANG === 'tr' ? 'tr-TR' : 'en-GB', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  })
+  return `[${LANG === 'tr' ? 'Şu an' : 'Now'}: ${when} (${zone})]`
+}
+
+const MODEL = process.env.JARVIS_MODEL ?? 'claude-opus-5-5'
 
 /**
  * How hard the model thinks before answering.
@@ -212,7 +221,10 @@ const MODEL = process.env.JARVIS_MODEL ?? 'claude-opus-5'
  * matters more than pace; drop back to 'low' when filming and every second of
  * dead air shows.
  */
-const EFFORT = process.env.JARVIS_EFFORT ?? 'high'
+// Spoken replies are judged on how long the room stays silent, so the voice
+// turn defaults to 'low'; research, code and documents go to sub-agents that
+// run at 'high' (bridge/assistant.mjs).
+const EFFORT = process.env.JARVIS_EFFORT ?? 'low'
 
 /**
  * Every MCP server Claude Code has configured, read out of its own config.
@@ -1286,7 +1298,10 @@ wss.on('connection', (socket) => {
       if (closed || text == null) return
       yield {
         type: 'user',
-        message: { role: 'user', content: text },
+        // The clock rides along with every question, so "what time is it" or
+        // "what's on tomorrow" is answered from here rather than from a shell
+        // round trip that costs seconds of silence.
+        message: { role: 'user', content: `${clockNote()}\n${text}` },
         parent_tool_use_id: null,
       }
     }

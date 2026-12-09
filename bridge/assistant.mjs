@@ -69,6 +69,9 @@ export const AGENTS = {
       'Return a short, factual brief in Turkish with the key findings first and source names ' +
       '(not URLs) after each claim. If asked for a document, write it to the requested path.',
     model: 'inherit',
+    // The voice turn runs at low effort so replies come quickly; the work it
+    // hands off is where the thinking belongs.
+    effort: 'high',
   },
   gelistirici: {
     description:
@@ -80,6 +83,9 @@ export const AGENTS = {
       'piece of work you may run the Codex CLI: `codex exec --skip-git-repo-check -C <dir> "<task>"`. ' +
       'Report in Turkish in three sentences: what was built, where, how to run it.',
     model: 'inherit',
+    // The voice turn runs at low effort so replies come quickly; the work it
+    // hands off is where the thinking belongs.
+    effort: 'high',
   },
   belgeci: {
     description:
@@ -90,6 +96,9 @@ export const AGENTS = {
       'characters in reportlab register a Unicode TTF, e.g. /System/Library/Fonts/Supplemental/Arial.ttf ' +
       "(and Arial Bold.ttf). Open the result with `open <file>` when done. Return the file path.",
     model: 'inherit',
+    // The voice turn runs at low effort so replies come quickly; the work it
+    // hands off is where the thinking belongs.
+    effort: 'high',
   },
 }
 
