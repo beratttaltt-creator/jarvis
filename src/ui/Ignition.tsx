@@ -1,4 +1,5 @@
 import { useStore } from '../store'
+import { t } from '../config'
 
 /**
  * The start gate.
@@ -47,8 +48,10 @@ export function Ignition({ onStart }: { onStart: () => void }) {
       */}
       <span className="ignition-ring" />
       <span className="ignition-label">
-        <span className="ignition-word">INITIALISE</span>
-        <span className="ignition-sub">click, or clap, to power up</span>
+        <span className="ignition-word">{t('INITIALISE', 'BAŞLAT')}</span>
+        <span className="ignition-sub">
+          {t('click, or clap, to power up', 'başlatmak için tıklayın ya da el çırpın')}
+        </span>
       </span>
     </button>
   )

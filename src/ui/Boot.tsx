@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useStore } from '../store'
+import { LANG } from '../config'
 
 /**
  * The start-up sequence, rebuilt to the Iron Man boot it is quoting.
@@ -23,14 +24,24 @@ import { useStore } from '../store'
  *  overlay dissolves; App owns the actual hand-off, this is only for pacing. */
 const T = { rings: 2600, suit: 5200, reactor: 7200 }
 
-const LOG = [
-  'MOUNT F:/BACKUP/GHOST (HIDDEN)',
-  'EXTEND SYSTEM MEMORY .......... OK',
-  'TELEMETRY / COMP CLIMATION',
-  'REMOVE SYSTEM CONFIGURATION',
-  'CHECKSUM ...................... OK',
-  'RUN SYSTEM TOOL',
-]
+const LOG =
+  LANG === 'tr'
+    ? [
+        'BAĞLA F:/YEDEK/HAYALET (GİZLİ)',
+        'SİSTEM BELLEĞİ GENİŞLET ....... TAMAM',
+        'TELEMETRİ / İKLİM DENGELEME',
+        'SİSTEM YAPILANDIRMASI KALDIR',
+        'SAĞLAMA TOPLAMI ............... TAMAM',
+        'SİSTEM ARACINI ÇALIŞTIR',
+      ]
+    : [
+        'MOUNT F:/BACKUP/GHOST (HIDDEN)',
+        'EXTEND SYSTEM MEMORY .......... OK',
+        'TELEMETRY / COMP CLIMATION',
+        'REMOVE SYSTEM CONFIGURATION',
+        'CHECKSUM ...................... OK',
+        'RUN SYSTEM TOOL',
+      ]
 
 type Stage = 'bar' | 'rings' | 'suit' | 'reactor'
 

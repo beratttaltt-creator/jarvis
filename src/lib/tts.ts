@@ -1,4 +1,6 @@
 import {
+  LANG,
+  SPEECH_LANG,
   env,
   USE_ELEVENLABS,
   BACKEND,
@@ -173,7 +175,25 @@ const VOICE_PREF_KEY = 'jarvis.voice'
  * download is free (System Settings → Accessibility → Spoken Content → System
  * Voice → Manage Voices) and once installed it appears here automatically.
  */
+function scoreTr(v: SpeechSynthesisVoice): number {
+  const n = v.name.toLowerCase()
+  let s = 50
+  // Male Turkish voices first — the character is a man. Edge's neural voices
+  // (Ahmet, Tolga) are the best available; macOS ships only Yelda.
+  if (/\b(ahmet|tolga|cem|kerem)\b/.test(n)) s += 50
+  else if (/\b(yelda|emel|filiz|seda)\b/.test(n)) s += 20
+  if (n.includes('natural') || n.includes('online')) s += 30
+  if (n.includes('premium')) s += 30
+  else if (n.includes('enhanced')) s += 20
+  return s
+}
+
+/** Is this voice in the language JARVIS is speaking? */
+const inLang = (v: SpeechSynthesisVoice) =>
+  LANG === 'tr' ? /^tr/i.test(v.lang) : /^en/i.test(v.lang)
+
 function score(v: SpeechSynthesisVoice): number {
+  if (LANG === 'tr') return scoreTr(v)
   const n = v.name.toLowerCase()
   let s = 0
 
@@ -212,7 +232,7 @@ const USABLE = 40
 export function candidateVoices(): SpeechSynthesisVoice[] {
   return speechSynthesis
     .getVoices()
-    .filter((v) => /^en/i.test(v.lang))
+    .filter(inLang)
     .map((v) => ({ v, s: score(v) }))
     .filter((x) => x.s >= USABLE)
     .sort((a, b) => b.s - a.s)
@@ -236,7 +256,7 @@ function pickVoice(): SpeechSynthesisVoice | null {
     localStorage.removeItem(VOICE_PREF_KEY)
   }
 
-  cachedVoice = candidateVoices()[0] ?? all.find((v) => /^en/i.test(v.lang)) ?? null
+  cachedVoice = candidateVoices()[0] ?? all.find(inLang) ?? null
   return cachedVoice
 }
 
@@ -477,7 +497,7 @@ export function createSpeaker(): Speaker {
       const u = new SpeechSynthesisUtterance(text)
       const voice = pickVoice()
       if (voice) u.voice = voice
-      u.lang = voice?.lang ?? 'en-GB'
+      u.lang = voice?.lang ?? SPEECH_LANG
       // Deliberate, and deliberately invariant — the character's pace does not
       // change with stakes, and that steadiness is most of the effect. This
       // lands around 130 wpm, below the median for film dialogue.

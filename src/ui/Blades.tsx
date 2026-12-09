@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useStore, type Blade } from '../store'
-import { BRIDGE_HTTP_URL } from '../config'
+import { BRIDGE_HTTP_URL, t as tr } from '../config'
 import { sanitisePanelHtml } from './sanitise'
 import { frameSpan, peaceScroll, pinchCount } from '../lib/hands'
 import * as camera from '../lib/camera'
@@ -143,8 +143,8 @@ const CameraView = memo(function CameraView() {
       .catch((err: DOMException) =>
         failed_(
           err?.name === 'NotAllowedError'
-            ? 'Camera access is not permitted.'
-            : `The camera could not be opened: ${err?.message ?? err}`,
+            ? tr('Camera access is not permitted.', 'Kamera erişimine izin verilmedi.')
+            : `${tr('The camera could not be opened', 'Kamera açılamadı')}: ${err?.message ?? err}`,
         ),
       )
     return () => {
@@ -179,7 +179,7 @@ const Body = memo(function Body({ blade }: { blade: Blade }) {
 
   if (blade.kind === 'embed' && blade.url) {
     const embed = embedUrl(blade.url)
-    if (!embed) return <p className="bl-note">That video link could not be played.</p>
+    if (!embed) return <p className="bl-note">{tr('That video link could not be played.', 'Bu video bağlantısı oynatılamadı.')}</p>
     return (
       <iframe
         className="bl-frame"
@@ -235,7 +235,7 @@ const Body = memo(function Body({ blade }: { blade: Blade }) {
     )
   }
 
-  return <p className="bl-note">Nothing to show.</p>
+  return <p className="bl-note">{tr('Nothing to show.', 'Gösterilecek bir şey yok.')}</p>
 })
 
 /* -------------------------------------------------------------------- card */
@@ -539,7 +539,7 @@ function Card({
                   setSize(null)
                   setPos({ x: 0, y: 0 })
                 }}
-                title="Back where it started"
+                title={tr('Back where it started', 'Başladığı yere geri')}
               >
                 ⤾
               </button>
@@ -550,7 +550,7 @@ function Card({
                 e.stopPropagation()
                 onExpand()
               }}
-              title={expanded ? 'Shrink (E)' : 'Full screen (E)'}
+              title={expanded ? tr('Shrink (E)', 'Küçült (E)') : tr('Full screen (E)', 'Tam ekran (E)')}
             >
               {expanded ? '⤡' : '⤢'}
             </button>
@@ -560,7 +560,7 @@ function Card({
                 e.stopPropagation()
                 onClose()
               }}
-              title="Close (X)"
+              title={tr('Close (X)', 'Kapat (X)')}
             >
               ✕
             </button>
@@ -572,7 +572,7 @@ function Card({
         </div>
 
         {/* Resize grip. Absent while expanded, where the size is the point. */}
-        {!expanded && <span className="bl-grip" onPointerDown={onGrip} title="Drag to resize" />}
+        {!expanded && <span className="bl-grip" onPointerDown={onGrip} title={tr('Drag to resize', 'Boyutlandırmak için sürükleyin')} />}
       </motion.section>
     </motion.div>
   )
@@ -674,7 +674,8 @@ export function Blades() {
 
       {blades.length > 1 && !expandedBlade && (
         <div className="bl-hint">
-          <kbd>[</kbd> <kbd>]</kbd> cycle · <kbd>E</kbd> full · <kbd>X</kbd> close
+          <kbd>[</kbd> <kbd>]</kbd> {tr('cycle', 'geçiş')} · <kbd>E</kbd> {tr('full', 'tam')} · <kbd>X</kbd>{' '}
+          {tr('close', 'kapat')}
         </div>
       )}
     </div>

@@ -6,16 +6,17 @@ import { BladeSweep, Blades } from './Blades'
 import { Effects } from './Effects'
 import { Pointer } from './Pointer'
 import { GestureGuide } from './GestureGuide'
+import { t } from '../config'
 
 const statusText: Record<Phase, string> = {
-  offline: 'OFFLINE',
-  boot: 'INITIALISING',
-  dormant: 'STANDBY — SAY “HEY JARVIS”',
-  waking: 'ONLINE',
-  listening: 'LISTENING',
-  thinking: 'PROCESSING',
-  tooling: 'ACCESSING SYSTEMS',
-  speaking: 'RESPONDING',
+  offline: t('OFFLINE', 'ÇEVRİMDIŞI'),
+  boot: t('INITIALISING', 'BAŞLATILIYOR'),
+  dormant: t('STANDBY — SAY “HEY JARVIS”', 'BEKLEMEDE — “JARVIS” DEYİN'),
+  waking: t('ONLINE', 'ÇEVRİMİÇİ'),
+  listening: t('LISTENING', 'DİNLİYOR'),
+  thinking: t('PROCESSING', 'İŞLENİYOR'),
+  tooling: t('ACCESSING SYSTEMS', 'SİSTEMLERE ERİŞİLİYOR'),
+  speaking: t('RESPONDING', 'YANITLIYOR'),
 }
 
 function Corner({ at }: { at: 'tl' | 'tr' | 'bl' | 'br' }) {
@@ -191,7 +192,7 @@ export function Hud() {
         {ui.chrome.brand && (
           <div className="brand">
             <span className="brand-mark">J.A.R.V.I.S.</span>
-            <span className="brand-sub">Just A Rather Very Intelligent System</span>
+            <span className="brand-sub">{t('Just A Rather Very Intelligent System', 'Sadece Oldukça Zeki Bir Sistem')}</span>
           </div>
         )}
 
@@ -210,8 +211,8 @@ export function Hud() {
       {/* Left rail: which integrations are live */}
       {ui.chrome.systems && (
         <aside className="rail rail-left">
-          <div className="rail-title">SYSTEMS</div>
-          {connected.length === 0 && <div className="rail-item dim">none linked</div>}
+          <div className="rail-title">{t('SYSTEMS', 'SİSTEMLER')}</div>
+          {connected.length === 0 && <div className="rail-item dim">{t('none linked', 'bağlı yok')}</div>}
           {connected.map((c) => (
             <div key={c} className="rail-item">
               <span className="tick" />
@@ -220,14 +221,14 @@ export function Hud() {
           ))}
           <div className="rail-item">
             <span className="tick" />
-            Web
+            {t('Web', 'Web')}
           </div>
         </aside>
       )}
 
       {/* Right rail: live telemetry, mostly for flavour */}
       <aside className="rail rail-right">
-        <div className="rail-title">SIGNAL</div>
+        <div className="rail-title">{t('SIGNAL', 'SİNYAL')}</div>
         <div className="meter">
           <div className="meter-fill" style={{ transform: `scaleY(${level})` }} />
         </div>
@@ -312,11 +313,12 @@ export function Hud() {
 
       <footer className="hud-bottom">
         <span className="hint">
-          say <b>“hey jarvis”</b> · <kbd>Space</kbd> to talk · <kbd>G</kbd> hands
+          {t('say', '')} <b>{t('“hey jarvis”', '“jarvis”')}</b> {t('', 'deyin')} · <kbd>Space</kbd>{' '}
+          {t('to talk', 'konuş')} · <kbd>G</kbd> {t('hands', 'eller')}
           {voice && (
             <>
               {' · '}
-              <kbd>V</kbd> voice: {voice.replace(/\(.*?\)/g, '').trim()}
+              <kbd>V</kbd> {t('voice', 'ses')}: {voice.replace(/\(.*?\)/g, '').trim()}
             </>
           )}
         </span>
@@ -332,7 +334,9 @@ export function Hud() {
       <Pointer />
       {(gestures || looking) && (
         <div className="hands-live">
-          {looking ? `LOOKING — ${looking.toUpperCase()}` : 'CAMERA ON · G TO STOP'}
+          {looking
+            ? `${t('LOOKING', 'BAKIYOR')} — ${looking.toLocaleUpperCase(t('en', 'tr'))}`
+            : t('CAMERA ON · G TO STOP', 'KAMERA AÇIK · DURDURMAK İÇİN G')}
         </div>
       )}
       <GestureGuide live={gestures} />

@@ -15,8 +15,8 @@
     "lint": "oxlint",
     "test": "node --test",
     "preview": "vite preview",
-    "bridge": "node bridge/server.mjs",
-    "bridge:writes": "node bridge/server.mjs --writes",
+    "bridge": "node --env-file-if-exists=.env.local bridge/server.mjs",
+    "bridge:writes": "node --env-file-if-exists=.env.local bridge/server.mjs --writes",
     "setup": "node scripts/setup.mjs"
   },
   "dependencies": {

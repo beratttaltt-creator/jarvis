@@ -61,7 +61,11 @@ export async function unlockAudio(): Promise<void> {
   const c = audio()
   if (c.state === 'suspended') {
     try {
-      await c.resume()
+      // Bounded: without a user gesture Chrome may leave resume() pending
+      // rather than rejecting it — the spec queues it until the context is
+      // allowed to start. The silent power-up after a self-update reload has
+      // no gesture, and an unbounded await there hangs the boot for good.
+      await Promise.race([c.resume(), new Promise((r) => setTimeout(r, 1000))])
     } catch {
       /**
        * Swallowed on purpose, now that a clap can start the assistant.

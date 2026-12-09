@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useStore } from '../store'
+import { LANG } from '../config'
 
 /**
  * Rotating example commands, shown only while idle.
@@ -11,7 +12,20 @@ import { useStore } from '../store'
  *
  * Each line is phrased the way you'd actually say it, not as a feature name.
  */
-const EXAMPLES = [
+const EXAMPLES_TR = [
+  'bu hafta yapay zekâda neler oldu',
+  'Mark Yedi zırhının bir görselini oluştur',
+  'telefonumun ekran görüntüsünü al',
+  'yarın takvimimde ne var',
+  'yakınımdaki en iyi kahveciyi bul',
+  "Hacker News'teki ilk haberi oku",
+  'GitHub bildirimlerimi aç',
+  'gelen kutumu özetle',
+  'bana bir yükleme animasyonu bul',
+  'hava nasıl olacak',
+]
+
+const EXAMPLES_EN = [
   'what happened in AI this week',
   'generate an image of the Mark Seven suit',
   'take a screenshot of my phone',
@@ -23,6 +37,8 @@ const EXAMPLES = [
   'find me a loading animation',
   "what's the weather looking like",
 ]
+
+const EXAMPLES = LANG === 'tr' ? EXAMPLES_TR : EXAMPLES_EN
 
 const ROTATE_MS = 4200
 

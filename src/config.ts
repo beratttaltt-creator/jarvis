@@ -47,6 +47,29 @@ function flag(name: string, raw: unknown, fallback: boolean): boolean {
 }
 
 /**
+ * The language JARVIS listens and speaks in.
+ *
+ *   'tr' — Turkish: the recogniser runs as tr-TR, a Turkish system voice is
+ *          chosen, and the canned lines (acknowledgements, fillers) are Turkish.
+ *   'en' — the original British English character.
+ *
+ * Keep it in step with JARVIS_LANG on the bridge, which sets the language the
+ * model answers in.
+ */
+export const LANG: 'tr' | 'en' = choice(
+  'VITE_JARVIS_LANG',
+  import.meta.env.VITE_JARVIS_LANG,
+  ['tr', 'en'] as const,
+  'tr',
+)
+
+/** BCP-47 tag for SpeechRecognition and speechSynthesis. */
+export const SPEECH_LANG = LANG === 'tr' ? 'tr-TR' : 'en-GB'
+
+/** Interface text in the active language: t('Close', 'Kapat'). */
+export const t = (en: string, tr: string): string => (LANG === 'tr' ? tr : en)
+
+/**
  * Which brain to use.
  *
  *   'bridge' — run `npm run bridge` alongside the app. Authenticates off your
@@ -107,12 +130,16 @@ export const USE_ELEVENLABS = flag(
  *     quantisation often silently falls back to CPU on WebGPU, which is the
  *     likely cause.
  */
-export const TTS_ENGINE: 'kokoro' | 'system' = choice(
-  'VITE_TTS_ENGINE',
-  import.meta.env.VITE_TTS_ENGINE,
-  ['kokoro', 'system'] as const,
-  'system',
-)
+// Kokoro speaks English only, so Turkish always uses the system voice.
+export const TTS_ENGINE: 'kokoro' | 'system' =
+  LANG === 'en'
+    ? choice(
+        'VITE_TTS_ENGINE',
+        import.meta.env.VITE_TTS_ENGINE,
+        ['kokoro', 'system'] as const,
+        'system',
+      )
+    : 'system'
 
 /**
  * Which Kokoro voice. All four are British male:

@@ -1,4 +1,4 @@
-import { BRIDGE_HTTP_URL } from '../config'
+import { BRIDGE_HTTP_URL, LANG, SPEECH_LANG, t } from '../config'
 import { getMic } from './audio'
 import { speakingNow, speakingSince } from './tts'
 import { startVad, type Vad } from './vad'
@@ -77,8 +77,13 @@ const WAKE_DEBOUNCE = 1500
  * used to be silently discarded, so the wake word "just didn't work" with no
  * indication why. Better a rare false wake than a name that does not answer.
  */
+//
+// Turkish: the tr-TR recogniser has no "Jarvis" in its vocabulary either, and
+// spells what it hears phonetically — Carvis, Cervis, Çarvis, Şarvis, Jarvıs.
+// \b is ASCII-only in JS, so it would never match next to ç, ş or ı; the
+// boundaries here are Unicode lookarounds instead.
 const WAKE =
-  /\b(?:hey|hi|ok|okay|yo)?\s*(?:jarvis|jarvys|jervis|jarvis's|travis|jarviss|java's|jarv)\b(?!'s)/i
+  /(?<![\p{L}\p{N}])(?:(?:hey|hi|ok|okay|yo|selam|merhaba|alo)[\s,]+)?(?:jarvis|jarvys|jervis|travis|jarviss|java's|jarv|carvis|cervis|çarvis|şarvis|jarvıs|carvıs|cervıs|jarviz|carviz|cerviz|çarviz|carbis|jarbis)(?![\p{L}\p{N}])(?!'s)/iu
 
 /** Everything after the wake phrase, which is usually the actual command. */
 function afterWake(text: string): string {
@@ -86,6 +91,8 @@ function afterWake(text: string): string {
   if (!m) return ''
   return text
     .slice(m.index + m[0].length)
+    // A Turkish case suffix glued on with an apostrophe: "Jarvis'e sor".
+    .replace(/^['’][\p{L}]*/u, '')
     .replace(/^[\s,.:;!?-]+/, '')
     .trim()
 }
@@ -122,8 +129,11 @@ function afterWake(text: string): string {
  * a way a content-word list could never be, and none of them is a plausible
  * last word of a real request.
  */
-const CONTINUES =
+const CONTINUES_TR =
+  /^(ve|veya|ya|yahut|ama|fakat|ancak|çünkü|eğer|ile|için|gibi|ki|da|de|bir|bu|şu|o|benim|senin|onun|bizim|sizin|daha|en|çok|hem|ne|yani|sonra|önce|kadar)$/iu
+const CONTINUES_EN =
   /\b(and|or|but|so|because|since|if|when|while|that|which|who|whose|to|of|in|on|at|by|for|with|from|about|into|onto|over|under|between|through|the|a|an|my|your|his|her|its|our|their|is|are|was|were|be|been|do|does|did|have|has|had|can|could|would|should|will|shall|might|must|like|than|then|as|very|really|just|some|any|all|both|either|neither)$/i
+const CONTINUES = LANG === 'tr' ? CONTINUES_TR : CONTINUES_EN
 
 /** Trailing punctuation a transcriber emits mid-thought. */
 const TRAILS = /[,;:–—-]$/
@@ -256,8 +266,10 @@ function makeAssembler(h: {
 
 const norm = (s: string) =>
   s
-    .toLowerCase()
-    .replace(/[^a-z0-9' ]+/g, ' ')
+    .toLocaleLowerCase(SPEECH_LANG)
+    // Letters in any script: an ASCII class would erase ç ğ ı ö ş ü and leave
+    // a Turkish sentence as fragments that echo-match nothing.
+    .replace(/[^\p{L}\p{N}' ]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
 
@@ -267,7 +279,7 @@ const norm = (s: string) =>
  * would be the single most infuriating failure this file could have.
  */
 const OVERRIDE =
-  /\b(stop|wait|jarvis|cancel|enough|quiet|hold on|shut up|never ?mind|forget it|no)\b/i
+  /(?<![\p{L}\p{N}])(stop|wait|jarvis|cancel|enough|quiet|hold on|shut up|never ?mind|forget it|no|dur|durdur|bekle|iptal|yeter|sus|kes|vazgeç|boş ?ver|unut|hayır|tamam|carvis|cervis)(?![\p{L}\p{N}])/iu
 
 /**
  * Words too common to be evidence of anything.
@@ -284,7 +296,12 @@ const STOP = new Set(
     'our their what which who how why when where do does did can could would ' +
     'should will shall not no yes if then than as about into over under out up ' +
     'down one two three first second third now here there just very really got ' +
-    'get have has had say said tell me okay ok well right').split(' '),
+    'get have has had say said tell me okay ok well right ' +
+    've veya ama fakat bir bu şu o ne neyi nasıl neden niye kim ben sen biz siz ' +
+    'onlar beni seni bana sana da de mi mı mu mü ile için gibi var yok evet ' +
+    'hayır şimdi burada orada çok daha en kadar sonra önce tamam efendim lütfen ' +
+    'bunu şunu onu ki ise olarak olan')
+    .split(' '),
 )
 
 /**
@@ -393,8 +410,8 @@ export async function startVoice(h: VoiceHandlers): Promise<Voice> {
     diag.lastError = 'mic'
     h.onError(
       err instanceof DOMException && err.name === 'NotAllowedError'
-        ? 'Microphone access denied — voice input is unavailable.'
-        : 'No microphone available.',
+        ? t('Microphone access denied — voice input is unavailable.', 'Mikrofon erişimi reddedildi — sesli giriş kullanılamıyor.')
+        : t('No microphone available.', 'Mikrofon bulunamadı.'),
     )
     return { stop: () => {}, live: () => false }
   }
@@ -603,7 +620,10 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
   const Ctor =
     (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition
   if (!Ctor) {
-    h.onError('This browser has no speech recognition — use Chrome or Edge, or add an ElevenLabs key.')
+    h.onError(t(
+        'This browser has no speech recognition — use Chrome or Edge, or add an ElevenLabs key.',
+        'Bu tarayıcıda ses tanıma yok — Chrome veya Edge kullanın ya da bir ElevenLabs anahtarı ekleyin.',
+      ))
     return { stop: () => {}, live: () => false }
   }
 
@@ -760,7 +780,7 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
     rec = new Ctor()
     rec.continuous = true
     rec.interimResults = true
-    rec.lang = 'en-GB'
+    rec.lang = SPEECH_LANG
     rec.onstart = () => {
       running = true
       diag.running = true
@@ -769,11 +789,24 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
     }
     rec.onresult = onResult
     rec.onerror = (ev: any) => {
-      diag.lastError = String(ev.error ?? '')
-      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+      // Keep the browser's own explanation too — Safari's message says which
+      // check failed, and that is the whole diagnosis.
+      diag.lastError = [ev.error, ev.message].filter(Boolean).join(': ')
+      if (ev.error === 'service-not-allowed') {
+        // Not the microphone. Safari's recogniser is Apple's dictation service,
+        // and it refuses when Siri and Dictation are both off on the Mac (or
+        // the site was denied speech recognition) — reporting that as "mic
+        // refused" sent people to the wrong setting.
         stopped = true
         diag.running = false
-        h.onError('Microphone access was refused — voice input is unavailable.')
+        h.onError(t(
+          'Speech recognition is not allowed — on a Mac turn on Dictation (System Settings → Keyboard), allow speech recognition for this site, then reload.',
+          'Ses tanıma kapalı — Mac’te Dikte’yi açın (Sistem Tercihleri → Klavye → Dikte), bu siteye ses tanıma izni verin ve sayfayı yenileyin.',
+        ))
+      } else if (ev.error === 'not-allowed') {
+        stopped = true
+        diag.running = false
+        h.onError(t('Microphone access was refused — voice input is unavailable.', 'Mikrofon erişimi reddedildi — sesli giriş kullanılamıyor.'))
       }
     }
     rec.onend = () => {

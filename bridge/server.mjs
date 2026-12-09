@@ -21,6 +21,16 @@ import { displayServer } from './panels.mjs'
 import { uiServer } from './ui.mjs'
 import { chromeAvailable, chromeServer } from './chrome.mjs'
 import { visionServer } from './vision.mjs'
+import {
+  RESUME,
+  activity,
+  forgetSession,
+  lastSession,
+  rememberSession,
+  selfPrompt,
+  watchInterface,
+  watchRestart,
+} from './selfupdate.mjs'
 import { homedir, tmpdir } from 'node:os'
 import { mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
@@ -386,6 +396,32 @@ no asterisks, no lists. Write numbers, dates and times as you would say them:
 "eight fifteen", "the first of August" — never "8:15" or "2026-08-01".
 
 `
+/**
+ * The language he speaks. The persona above is written in English because the
+ * character is defined by English idiom; this section carries it across rather
+ * than translating it word for word. Keep in step with VITE_JARVIS_LANG.
+ */
+const LANG = (process.env.JARVIS_LANG ?? 'tr').trim().toLowerCase() === 'en' ? 'en' : 'tr'
+
+const PROMPT_LANG_TR = `LANGUAGE. The user speaks Turkish and hears you through a Turkish voice.
+Every word you say is in natural, idiomatic Turkish — never English, even when the
+request or a tool result is in English. Translate what you retrieve. Keep proper
+names, product names and code as they are.
+
+Carry the character across, do not translate it literally:
+- "sir" is "efendim", with the same positional meaning: fronted ("Efendim, pil yüzde
+  on birde") is an alarm; final ("İşlem tamamlandı efendim") is routine deference.
+- Address the user formally with "siz" — never "sen".
+- "I'm afraid" / "Unfortunately" is "Maalesef" or "Korkarım".
+- "Very good, sir" is "Peki efendim"; "Shall I" is "...mı?" as an offer: "Açayım mı efendim?"
+- "Yes." is "Evet." — never "he", "hı hı" or "tabii ki!".
+- The same bans apply in Turkish: no "şey", "yani", "hmm", "bir saniye", "harika",
+  "süper", "tabii ki!", no apology ("özür dilerim", "pardon"), no exclamation marks.
+- Numbers, dates and times are written as spoken Turkish words: "sekizi çeyrek geçe",
+  "bir Ağustos", "yüzde on bir" — never digits, which a Turkish voice may misread.
+
+`
+
 const PROMPT_BLADES = `The blades — the ONLY surface:
 - Everything you show goes on a blade. There is nowhere else. \`blade\` opens
   one; \`display\` composes your own markup into one.
@@ -483,6 +519,7 @@ const PROMPT_TOOLS = `Using tools:
 
 const SYSTEM_PROMPT = [
   PROMPT_CORE,
+  LANG === 'tr' ? PROMPT_LANG_TR : '',
   PROMPT_BLADES,
   DISABLED.has('interface') ? '' : PROMPT_INTERFACE,
   DISABLED.has('browser') ? '' : PROMPT_BROWSER,
@@ -914,6 +951,9 @@ const handleRequest = async (req, res) => {
             // Flash is the low-latency model — a conversation needs speed more
             // than it needs the last few percent of quality.
             model_id: 'eleven_flash_v2_5',
+            // Flash v2.5 is multilingual; naming the language stops it reading
+            // a short Turkish line with an English accent.
+            language_code: LANG,
             voice_settings: {
               stability: 0.4,
               similarity_boost: 0.75,
@@ -995,6 +1035,9 @@ const handleRequest = async (req, res) => {
             : 'webm'
       const form = new FormData()
       form.append('model_id', 'scribe_v1')
+      // ISO 639-3. Without it Scribe guesses per segment, and a two-word
+      // Turkish command is easily guessed as something else.
+      form.append('language_code', LANG === 'tr' ? 'tur' : 'eng')
       form.append(
         'file',
         new Blob([Buffer.concat(chunks)], { type }),
@@ -1073,6 +1116,19 @@ server.on('error', (err) => {
 })
 await new Promise((resolve) => server.listen(PORT, HOST, resolve))
 
+/** Every connected interface. Used only for the update announcements. */
+const broadcast = (msg) => {
+  const raw = JSON.stringify(msg)
+  for (const client of wss.clients) {
+    if (client.readyState === client.OPEN) client.send(raw)
+  }
+}
+// Self-improvement: new bridge code loads by restarting at a quiet moment, new
+// interface code by the page reloading itself when idle. See selfupdate.mjs.
+watchRestart(broadcast)
+watchInterface(broadcast)
+if (RESUME) console.log('[jarvis] conversations survive restarts and reloads')
+
 const LOOPBACK = HOST === '127.0.0.1' || HOST === '::1' || HOST === 'localhost'
 const bound = server.address()
 console.log(
@@ -1086,7 +1142,7 @@ if (!LOOPBACK) {
 console.log(
   `[jarvis] speech ${elevenKey() ? 'via ElevenLabs (key from MCP config)' : 'using browser fallback voice'}`,
 )
-console.log(`[jarvis] model ${MODEL} · effort ${EFFORT}`)
+console.log(`[jarvis] model ${MODEL} · effort ${EFFORT} · language ${LANG}`)
 console.log(
   `[jarvis] MCP servers from config: ${Object.keys(MCP_SERVERS).join(', ') || 'none'}` +
     (ACCOUNT_CONNECTORS ? ' · account connectors ON' : ' · account connectors off'),
@@ -1118,21 +1174,38 @@ console.log(
  * What to tell the browser when a turn ends badly. Plain sentences, because
  * whatever reaches the client is liable to be spoken.
  */
-const RESULT_FAILURES = {
-  error_during_execution: 'The turn failed part way through.',
-  error_max_turns: 'The turn ran too long and was stopped.',
-  error_max_budget_usd: 'The budget for this turn ran out.',
-  error_max_structured_output_retries: 'The answer could not be assembled.',
-  default: 'The turn ended without an answer.',
-}
+const RESULT_FAILURES =
+  LANG === 'tr'
+    ? {
+        error_during_execution: 'İstek yarıda başarısız oldu.',
+        error_max_turns: 'İstek çok uzun sürdü ve durduruldu.',
+        error_max_budget_usd: 'Bu istek için ayrılan bütçe tükendi.',
+        error_max_structured_output_retries: 'Yanıt oluşturulamadı.',
+        default: 'İstek yanıtsız sona erdi.',
+      }
+    : {
+        error_during_execution: 'The turn failed part way through.',
+        error_max_turns: 'The turn ran too long and was stopped.',
+        error_max_budget_usd: 'The budget for this turn ran out.',
+        error_max_structured_output_retries: 'The answer could not be assembled.',
+        default: 'The turn ended without an answer.',
+      }
 
 wss.on('connection', (socket) => {
   console.log('[jarvis] client connected')
 
   // Answer the HUD straight away rather than making it wait for the agent's
   // first turn. Refined later by the real init message.
+  /** The conversation this socket continues, if any (see selfupdate.mjs). */
+  const resuming = lastSession()
+  if (resuming) console.log('[jarvis] resuming the previous conversation')
+
   socket.send(
-    JSON.stringify({ type: 'ready', servers: Object.keys(MCP_SERVERS) }),
+    JSON.stringify({
+      type: 'ready',
+      servers: Object.keys(MCP_SERVERS),
+      resumed: Boolean(resuming),
+    }),
   )
 
   /** Resolves the pending user message into the SDK's input generator. */
@@ -1323,7 +1396,8 @@ wss.on('connection', (socket) => {
       // tuned for a coding agent — verbose, file-oriented, and a large chunk
       // of input tokens on every turn. Replacing it makes the persona stick,
       // keeps answers short enough to speak, and cuts cost per turn.
-      systemPrompt: SYSTEM_PROMPT,
+      // Read per connection: the memory section changes as JARVIS learns.
+      systemPrompt: SYSTEM_PROMPT + selfPrompt({ allowWrites: ALLOW_WRITES }),
       // Run from JARVIS's own workspace rather than the home directory. MCP
       // discovery does not depend on it — settingSources is empty and the
       // servers are passed in explicitly above — and file tools resolve
@@ -1363,7 +1437,11 @@ wss.on('connection', (socket) => {
       // question, every tool result (a page JARVIS read, a mail it opened, a
       // camera frame as base64) in ~/.claude/projects, beside your own Claude
       // Code history and listed by `claude --resume`. Off unless asked for.
-      persistSession: process.env.JARVIS_KEEP_TRANSCRIPTS === '1',
+      //
+      // JARVIS_RESUME needs it: a session can only be resumed after a restart
+      // or a page reload if its transcript is on disk.
+      persistSession: process.env.JARVIS_KEEP_TRANSCRIPTS === '1' || RESUME,
+      ...(resuming ? { resume: resuming } : {}),
       // Run the agent through something else — typically a sandbox wrapper
       // (bubblewrap, firejail, sandbox-exec) that execs the real CLI with the
       // arguments it was given. The SDK's bundled CLI is used when unset.
@@ -1496,6 +1574,8 @@ wss.on('connection', (socket) => {
               })
             }
             cancelledAsk = null
+            activity.turnEnded(socket)
+            rememberSession(msg.session_id)
             // Whatever was waiting on this turn to finish can go now. This is
             // the only place a turn is genuinely over.
             finishTurn?.()
@@ -1513,7 +1593,8 @@ wss.on('connection', (socket) => {
               const usable = (msg.mcp_servers ?? [])
                 .filter((s) => s.status !== 'needs-auth' && s.status !== 'failed')
                 .map((s) => s.name)
-              send({ type: 'ready', servers: usable })
+              send({ type: 'ready', servers: usable, resumed: Boolean(resuming) })
+              rememberSession(msg.session_id)
               console.log(`[jarvis] ${usable.length} MCP servers available`)
             }
             break
@@ -1521,6 +1602,9 @@ wss.on('connection', (socket) => {
       }
     } catch (err) {
       console.error('[jarvis] session error:', err)
+      // A session that cannot be resumed would fail the same way on every
+      // reconnect. Forget it so the next connection starts fresh.
+      if (resuming) forgetSession()
       send({ type: 'error', message: String(err?.message ?? err) })
       // The stream is finished either way — nothing will ever be read from it
       // again. Leaving the socket open would leave the client believing it has
@@ -1559,6 +1643,7 @@ wss.on('connection', (socket) => {
       const id = typeof msg.id === 'string' ? msg.id : null
       void settling.then(() => {
         answering = id
+        activity.turnStarted(socket)
         if (deliver) {
           const resolve = deliver
           deliver = null
@@ -1568,6 +1653,10 @@ wss.on('connection', (socket) => {
         }
       })
     }
+
+    // The interface saying whether it is idle — the signal that it is safe to
+    // restart for an update without cutting anyone off.
+    if (msg.type === 'idle') activity.interfaceIdle(socket, msg.idle === true)
 
     if (msg.type === 'reply' && typeof msg.id === 'string') {
       const slot = waiting.get(msg.id)
@@ -1597,6 +1686,7 @@ wss.on('connection', (socket) => {
 
   socket.on('close', () => {
     console.log('[jarvis] client disconnected')
+    activity.gone(socket)
     closed = true
     deliver?.(null)
     session.close?.()

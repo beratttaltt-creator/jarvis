@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useStore } from '../store'
+import { t as tr } from '../config'
 
 /**
  * The "why can't he hear me / why can't I hear him" panel.
@@ -92,7 +93,7 @@ export function Diagnostics() {
 
   return (
     <div className="diag" aria-live="polite">
-      <div className="diag-head">DIAGNOSTICS · D to close</div>
+      <div className="diag-head">{tr('DIAGNOSTICS · D to close', 'TANILAMA · kapatmak için D')}</div>
 
       <div className="diag-verdict">
         <span className={earsOk ? 'diag-ok' : 'diag-bad'}>
@@ -119,7 +120,7 @@ export function Diagnostics() {
       <Row k="last drop" v={v.dropped || '—'} bad={Boolean(v.dropped)} />
       <Row k="error" v={v.lastError || '—'} bad={Boolean(v.lastError)} />
 
-      <div className="diag-sec">SPEAKING · press T to test</div>
+      <div className="diag-sec">{tr('SPEAKING · press T to test', 'KONUŞMA · test için T')}</div>
       <Row k="engine" v={String(t.engine ?? 'system')} />
       <Row k="voice" v={String(t.voice || '—')} />
       <Row k="handed to OS" v={String(t.spoken ?? 0)} />

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { diag } from '../lib/hands'
+import { t } from '../config'
 
 /**
  * What your hands can do.
@@ -16,12 +17,27 @@ import { diag } from '../lib/hands'
  * because that is when you have forgotten.
  */
 
-const MOVES: { gesture: string; hand: string; does: string }[] = [
-  { gesture: 'point', hand: '☝', does: 'move the cursor' },
-  { gesture: 'pinch', hand: '🤏', does: 'grab a blade · move it · press' },
-  { gesture: 'open', hand: '🖐', does: 'let go' },
-  { gesture: 'peace', hand: '✌', does: 'two fingers up-down to scroll' },
-  { gesture: 'frame', hand: '📐', does: 'two L-corners to resize' },
+const MOVES: { gesture: string; name: string; hand: string; does: string }[] = [
+  { gesture: 'point', name: t('point', 'işaret'), hand: '☝', does: t('move the cursor', 'imleci hareket ettir') },
+  {
+    gesture: 'pinch',
+    name: t('pinch', 'kıstır'),
+    hand: '🤏',
+    does: t('grab a blade · move it · press', 'paneli tut · taşı · bas'),
+  },
+  { gesture: 'open', name: t('open', 'açık el'), hand: '🖐', does: t('let go', 'bırak') },
+  {
+    gesture: 'peace',
+    name: t('peace', 'zafer'),
+    hand: '✌',
+    does: t('two fingers up-down to scroll', 'kaydırmak için iki parmak yukarı-aşağı'),
+  },
+  {
+    gesture: 'frame',
+    name: t('frame', 'çerçeve'),
+    hand: '📐',
+    does: t('two L-corners to resize', 'boyutlandırmak için iki L köşe'),
+  },
 ]
 
 /** How long the legend stays after the first successful press. */
@@ -63,16 +79,17 @@ export function GestureGuide({ live }: { live: boolean }) {
           exit={{ opacity: 0, y: 8, filter: 'blur(6px)', transition: { duration: 0.5 } }}
           transition={{ type: 'spring', stiffness: 260, damping: 28 }}
         >
-          <div className="gguide-head">HAND CONTROL</div>
+          <div className="gguide-head">{t('HAND CONTROL', 'EL KONTROLÜ')}</div>
           {MOVES.map((m) => (
             <div key={m.gesture} className="gguide-row">
               <span className="gguide-icon">{m.hand}</span>
-              <span className="gguide-name">{m.gesture}</span>
+              <span className="gguide-name">{m.name}</span>
               <span className="gguide-does">{m.does}</span>
             </div>
           ))}
           <div className="gguide-foot">
-            grab a blade by its bar · <kbd>G</kbd> to stop
+            {t('grab a blade by its bar', 'paneli üst çubuğundan tutun')} · <kbd>G</kbd>{' '}
+            {t('to stop', 'durdur')}
           </div>
         </motion.div>
       )}

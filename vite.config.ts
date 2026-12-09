@@ -9,6 +9,12 @@ export default defineConfig({
     // only accepts sockets from localhost:5173-5199, so stay inside that range
     // or set JARVIS_ALLOWED_ORIGINS to match.
     port: Number(process.env.PORT) || 5173,
+    // No hot reload. It applies a change the instant a file is saved — which,
+    // now that JARVIS edits his own interface, means mid-answer and half way
+    // through a multi-file change. The bridge watches src/ instead and the page
+    // reloads itself when idle (bridge/selfupdate.mjs, the self-update effect
+    // in App.tsx). Saved files are still served fresh on that reload.
+    hmr: false,
   },
   optimizeDeps: {
     // kokoro-js pulls in `phonemizer`, which carries espeak-ng as inline WASM.

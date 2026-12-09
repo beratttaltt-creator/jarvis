@@ -125,6 +125,17 @@ export function watchConnection(
   if (usingBridge) bridge.watchConnection(fn)
 }
 
+/** Tell the bridge whether the interface is idle — when it is safe to apply
+ *  a self-update. A no-op on the direct path. */
+export function setInterfaceIdle(idle: boolean): void {
+  if (usingBridge) bridge.setInterfaceIdle(idle)
+}
+
+/** Called when JARVIS's interface code has changed and a reload is due. */
+export function watchInterfaceUpdate(fn: () => void): void {
+  if (usingBridge) bridge.watchInterfaceUpdate(fn)
+}
+
 /** Labels for the HUD's SYSTEMS rail. */
 export function connectedLabels(): string[] {
   return usingBridge ? bridge.bridgeServers() : direct.connectedLabels()

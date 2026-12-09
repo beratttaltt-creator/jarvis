@@ -1,6 +1,6 @@
 import type { AskHandlers } from './anthropic'
 import type { Blade, Panel } from '../store'
-import { BRIDGE_WS_URL } from '../config'
+import { BRIDGE_WS_URL, t as tr } from '../config'
 
 /**
  * Client for the local bridge (see bridge/server.mjs).
@@ -35,6 +35,7 @@ type Frame = {
   seconds?: number
   when?: string
   servers?: Array<string | { name?: string }>
+  resumed?: boolean
 }
 
 /** Every question gets an id so its answer can be told from anyone else's. */
@@ -107,11 +108,37 @@ export function watchUi(fn: (op: string, args: any) => void) {
  *   'lost'        — the socket died. The agent session died with it, so
  *                   everything said so far is gone as far as JARVIS knows.
  *   'reconnected' — we're back, on a fresh session with no memory of the above.
+ *   'resumed'     — we're back on the same conversation (JARVIS_RESUME).
+ *
+ * A drop the bridge announced in advance — a restart to load a self-update —
+ * reports nothing at all: it is expected, brief, and resumed on return.
  */
-export type ConnectionState = 'open' | 'lost' | 'reconnected'
+export type ConnectionState = 'open' | 'lost' | 'reconnected' | 'resumed'
 let onConnection: ((state: ConnectionState) => void) | null = null
 export function watchConnection(fn: (state: ConnectionState) => void) {
   onConnection = fn
+}
+
+// ---------------------------------------------------------------------------
+// Self-update
+// ---------------------------------------------------------------------------
+
+/** The bridge said it is about to restart; the drop that follows is planned. */
+let plannedRestart = false
+/** Set on reopen, settled by the first `ready` — which says whether it resumed. */
+let awaitingReady = false
+
+let interfaceIdle = true
+export function setInterfaceIdle(idle: boolean) {
+  interfaceIdle = idle
+  if (socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: 'idle', idle }))
+  }
+}
+
+let onInterfaceUpdate: (() => void) | null = null
+export function watchInterfaceUpdate(fn: () => void) {
+  onInterfaceUpdate = fn
 }
 
 export function isConnected(): boolean {
@@ -168,7 +195,17 @@ function dispatch(ws: WebSocket) {
       return
     }
 
-    if (msg.type === 'ready') {
+    if (msg.type === 'restarting') {
+      plannedRestart = true
+    } else if (msg.type === 'face-update') {
+      onInterfaceUpdate?.()
+    } else if (msg.type === 'ready') {
+      if (awaitingReady) {
+        awaitingReady = false
+        if (msg.resumed) onConnection?.('resumed')
+        else onConnection?.('reconnected')
+        plannedRestart = false
+      }
       // The bridge announces immediately on connect from Claude Code's config,
       // then again with live status once the agent initialises. Keep listening
       // so the later, more accurate list wins.
@@ -189,7 +226,7 @@ function dispatch(ws: WebSocket) {
         }
       }
       if (!onCapture) {
-        reply({ error: 'The interface has no camera handler.' })
+        reply({ error: tr('The interface has no camera handler.', 'Arayüzde kamera işleyicisi yok.') })
       } else {
         // Always answers, even on failure: the bridge is holding a turn open
         // waiting for this, and a rejection that never arrives is a turn that
@@ -246,7 +283,12 @@ function connect(): Promise<WebSocket> {
       attempt = 0
       dispatch(ws)
       settle(null)
-      onConnection?.(everConnected ? 'reconnected' : 'open')
+      // Tell the new bridge where things stand before anything else happens.
+      ws.send(JSON.stringify({ type: 'idle', idle: interfaceIdle }))
+      // Whether this reconnect kept the conversation is only known once the
+      // bridge says `ready`; the dispatcher reports it then.
+      if (everConnected) awaitingReady = true
+      else onConnection?.('open')
       everConnected = true
     }
     ws.onerror = () => {
@@ -265,20 +307,29 @@ function connect(): Promise<WebSocket> {
        */
       settle(
         new Error(
-          `Cannot reach the bridge at ${BRIDGE_WS_URL}. Either it is not ` +
-            'running (start it with `npm start`), or this page is on a port it ' +
-            `refuses — it accepts localhost:5173-5199 and 4173-4199, and this ` +
-            `page is on ${location.port || '80'}.`,
+          tr(
+            `Cannot reach the bridge at ${BRIDGE_WS_URL}. Either it is not ` +
+              'running (start it with `npm start`), or this page is on a port it ' +
+              `refuses — it accepts localhost:5173-5199 and 4173-4199, and this ` +
+              `page is on ${location.port || '80'}.`,
+            `${BRIDGE_WS_URL} adresindeki köprüye ulaşılamıyor. Ya çalışmıyor ` +
+              '(`npm start` ile başlatın) ya da bu sayfa kabul etmediği bir portta — ' +
+              `localhost:5173-5199 ve 4173-4199 kabul ediliyor, bu sayfa ise ` +
+              `${location.port || '80'} portunda.`,
+          ),
         ),
       )
     }
     ws.onclose = () => {
       // A close before open is just a failed dial; after open it's a lost
       // session, and the two want different handling.
-      settle(new Error('The bridge closed the connection.'))
+      settle(new Error(tr('The bridge closed the connection.', 'Köprü bağlantıyı kapattı.')))
       if (socket === ws) {
         socket = null
-        onConnection?.('lost')
+        if (!plannedRestart) onConnection?.('lost')
+        // A planned restart comes back within a couple of seconds; start
+        // dialling from the first rung rather than wherever the backoff was.
+        if (plannedRestart) attempt = 0
         scheduleReconnect()
       }
     }
@@ -398,7 +449,7 @@ export async function ask(
     const arm = () => {
       clearTimeout(timer)
       timer = window.setTimeout(() => {
-        fail(new Error('The bridge went quiet — that turn was lost, sir.'))
+        fail(new Error(tr('The bridge went quiet — that turn was lost, sir.', 'Köprü sessizleşti — bu istek kayboldu efendim.')))
       }, IDLE_TIMEOUT_MS)
     }
 
@@ -445,7 +496,7 @@ export async function ask(
             break
 
           case 'error':
-            fail(new Error(msg.message ?? 'The bridge reported an error.'))
+            fail(new Error(msg.message ?? tr('The bridge reported an error.', 'Köprü bir hata bildirdi.')))
             break
         }
       } catch (err) {
@@ -454,10 +505,10 @@ export async function ask(
     }
 
     const onClose = () => {
-      fail(new Error('The bridge disconnected mid-answer — that session is gone.'))
+      fail(new Error(tr('The bridge disconnected mid-answer — that session is gone.', 'Köprü yanıt ortasında koptu — bu oturum kayboldu.')))
     }
     const onError = () => {
-      fail(new Error('The connection to the bridge failed.'))
+      fail(new Error(tr('The connection to the bridge failed.', 'Köprü bağlantısı başarısız oldu.')))
     }
 
     pending = { finish }

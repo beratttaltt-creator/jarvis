@@ -4,7 +4,7 @@ import { Hud } from './ui/Hud'
 import { Boot } from './ui/Boot'
 import { Ignition } from './ui/Ignition'
 import { Diagnostics } from './ui/Diagnostics'
-import { useStore } from './store'
+import { useStore, type Turn } from './store'
 import { startVoice, type Voice, type VoiceMode } from './lib/voice'
 import { createSpeaker, cycleVoice, currentVoiceName } from './lib/tts'
 import * as sfx from './lib/sfx'
@@ -13,7 +13,7 @@ import * as hands from './lib/hands'
 import { listenForClap } from './lib/clap'
 import * as camera from './lib/camera'
 import * as kokoro from './lib/kokoro'
-import { TTS_ENGINE } from './config'
+import { LANG, TTS_ENGINE, t as tr } from './config'
 import { forTool, attention } from './lib/fillers'
 import {
   ask,
@@ -25,6 +25,8 @@ import {
   watchCapture,
   watchUi,
   watchConnection,
+  setInterfaceIdle,
+  watchInterfaceUpdate,
   connectedLabels,
   usingBridge,
   type Msg,
@@ -63,11 +65,18 @@ const newId = () =>
 
 /** The same mishearings voice.ts accepts for the wake word — otherwise a turn
  *  that woke him as "travis" gets that word sent on to the model as a question. */
-const NAME = '(?:jarvis|jarvys|jervis|travis|jarviss|java\'s|jarv)'
+// Turkish spellings included (tr-TR writes the name phonetically), plus an
+// apostrophe case suffix: "Jarvis'e".
+const NAME =
+  "(?:jarvis|jarvys|jervis|travis|jarviss|java's|jarv|carvis|cervis|çarvis|şarvis|jarvıs|carvıs|cervıs|jarviz|carviz|cerviz|çarviz|carbis|jarbis)(?:['’]\\p{L}*)?"
+const GREETING = '(?:(?:hey|hi|ok|okay|yo|selam|merhaba|alo)[\\s,]+)?'
 /** A bare vocative — "Jarvis", "hey jarvis" — with nothing asked. */
-const BARE_NAME = new RegExp(`^(?:hey|hi|ok|okay|yo)?\\s*${NAME}[\\s,.!?]*$`, 'i')
+const BARE_NAME = new RegExp(`^${GREETING}${NAME}[\\s,.!?]*$`, 'iu')
 /** A leading vocative on a real command: "Jarvis, what's the weather". */
-const LEADING_NAME = new RegExp(`^(?:hey|hi|ok|okay|yo)?\\s*${NAME}\\b[\\s,.:!?-]*`, 'i')
+const LEADING_NAME = new RegExp(`^${GREETING}${NAME}(?![\\p{L}\\p{N}])[\\s,.:!?-]*`, 'iu')
+
+/** sessionStorage key carrying the transcript across a self-update reload. */
+const RESUME_KEY = 'jarvis.resume'
 
 export default function App() {
   const store = useStore
@@ -203,7 +212,7 @@ export default function App() {
       sfx.play('error')
       store
         .getState()
-        .setError(err instanceof Error ? err.message : 'Something went wrong.')
+        .setError(err instanceof Error ? err.message : tr('Something went wrong.', 'Bir şeyler ters gitti.'))
     } finally {
       if (!stale()) {
         speaker.current = null
@@ -318,7 +327,7 @@ export default function App() {
 
   // -- power on -------------------------------------------------------------
 
-  const powerOn = async () => {
+  const powerOn = async (quick = false) => {
     // The ignition button and the space bar can both land here, and the phase
     // only moves after the first await — so without this a double press boots
     // twice, arming two voice loops and two download polls.
@@ -326,7 +335,7 @@ export default function App() {
     booting.current = true
 
     try {
-      await ignite()
+      await ignite(quick)
     } catch (err) {
       // The guard must not outlive a failed boot. Audio unlock can be refused,
       // the microphone prompt dismissed, the bridge unreachable at the wrong
@@ -340,23 +349,25 @@ export default function App() {
         .getState()
         .setError(
           err instanceof Error
-            ? `Power-up failed: ${err.message}`
-            : 'Power-up failed. Click to try again.',
+            ? `${tr('Power-up failed', 'Başlatma başarısız')}: ${err.message}`
+            : tr('Power-up failed. Click to try again.', 'Başlatma başarısız. Tekrar denemek için tıklayın.'),
         )
     }
   }
 
-  const ignite = async () => {
+  /** `quick` is the silent restart after a self-update reload: no fanfare, no
+   *  nine-second boot sequence — he was only gone for a moment. */
+  const ignite = async (quick = false) => {
     const s = store.getState()
 
     // Must happen inside the click handler — browsers won't start an
     // AudioContext or speech synthesis without a user gesture.
     await sfx.unlockAudio()
-    sfx.play('boot')
+    if (!quick) sfx.play('boot')
     // The score. Must be started from inside this click handler for the same
     // reason as the rest of the audio.
     music.enable()
-    music.playBoot()
+    if (!quick) music.playBoot()
     music.startAmbient()
 
     s.setPhase('boot')
@@ -389,10 +400,13 @@ export default function App() {
       if (req.mode === 'watch' && req.when === 'past' && camera.bufferedSeconds() < 1) {
         store.getState().setLooking(null)
         return {
-          error:
+          error: tr(
             'There is no recent footage — the camera has to be open on screen ' +
-            'for me to remember what just happened. Ask me to open the camera, ' +
-            'and I can watch from then on.',
+              'for me to remember what just happened. Ask me to open the camera, ' +
+              'and I can watch from then on.',
+            'Yakın zamana ait görüntü yok — az önce olanı hatırlayabilmem için kamera ' +
+              'ekranda açık olmalı. Kamerayı açmamı isteyin, o andan itibaren izleyebilirim.',
+          ),
         }
       }
 
@@ -405,15 +419,15 @@ export default function App() {
         if (req.mode === 'look') return camera.grabFrame()
         if (req.when === 'past') {
           const grid = camera.recentGrid(req.seconds, 9)
-          return grid ?? { error: 'There is not enough recent footage to review.' }
+          return grid ?? { error: tr('There is not enough recent footage to review.', 'İncelenecek kadar yakın tarihli görüntü yok.') }
         }
         return await camera.watchAhead(req.seconds, 9)
       } catch (err) {
         return {
           error:
             (err as DOMException)?.name === 'NotAllowedError'
-              ? 'The camera is not permitted, so I cannot see anything.'
-              : `The camera could not be read: ${(err as Error)?.message ?? err}`,
+              ? tr('The camera is not permitted, so I cannot see anything.', 'Kameraya izin verilmedi, bu yüzden hiçbir şey göremiyorum.')
+              : `${tr('The camera could not be read', 'Kamera okunamadı')}: ${(err as Error)?.message ?? err}`,
         }
       } finally {
         if (held) camera.releaseCamera()
@@ -454,18 +468,30 @@ export default function App() {
     // on screen still shows it. Better to say so than to let him quietly forget.
     watchConnection((state) => {
       if (state === 'lost') {
-        store.getState().setError('Bridge connection lost — reconnecting.')
+        store.getState().setError(tr('Bridge connection lost — reconnecting.', 'Köprü bağlantısı koptu — yeniden bağlanılıyor.'))
+      } else if (state === 'resumed') {
+        // Back on the same conversation — after a self-update restart this is
+        // the expected outcome, and nothing worth announcing.
+        store.getState().setError(null)
       } else if (state === 'reconnected') {
         store
           .getState()
-          .setError('Bridge reconnected. The previous conversation was not kept.')
+          .setError(
+            tr(
+              'Bridge reconnected. The previous conversation was not kept.',
+              'Köprü yeniden bağlandı. Önceki konuşma korunamadı.',
+            ),
+          )
       }
     })
     const warming = warm().catch((err: Error) => s.setError(err.message))
 
     if (!usingBridge && !env.anthropicKey) {
       s.setError(
-        'No Anthropic API key — copy .env.example to .env.local and set VITE_ANTHROPIC_API_KEY.',
+        tr(
+          'No Anthropic API key — copy .env.example to .env.local and set VITE_ANTHROPIC_API_KEY.',
+          'Anthropic API anahtarı yok — .env.example dosyasını .env.local olarak kopyalayıp VITE_ANTHROPIC_API_KEY ayarlayın.',
+        ),
       )
     }
 
@@ -491,7 +517,7 @@ export default function App() {
     // status bar, rings, suit schematic, reactor power-up — before the live
     // interface takes over. Kept a touch under the boot cue so the music is
     // still rising as the reactor lands.
-    await new Promise((r) => setTimeout(r, 9200)) // boot sequence
+    await new Promise((r) => setTimeout(r, quick ? 300 : 9200)) // boot sequence
     await warming
     store.getState().setConnected(connectedLabels())
 
@@ -528,6 +554,70 @@ export default function App() {
 
     store.getState().setPhase('dormant')
   }
+
+  // -- self-update ----------------------------------------------------------
+
+  /**
+   * Applying JARVIS's own interface changes without interrupting him.
+   *
+   * Vite's hot reload is off (vite.config.ts); the bridge announces instead
+   * that the interface code changed. The reload waits until he is idle, then
+   * the page comes back on its own — no button, no boot sequence — with the
+   * transcript restored and the conversation resumed by the bridge.
+   *
+   * The same idle signal tells the bridge when it may restart itself for an
+   * update of its own.
+   */
+  useEffect(() => {
+    let pending = false
+    let idleSince = 0
+    const idleNow = () => {
+      const p = store.getState().phase
+      return p === 'dormant' || p === 'offline'
+    }
+    const report = () => setInterfaceIdle(idleNow())
+    report()
+    const unsub = store.subscribe((st, prev) => {
+      if (st.phase !== prev.phase) report()
+    })
+    watchInterfaceUpdate(() => {
+      pending = true
+    })
+    const tick = window.setInterval(() => {
+      if (!pending) return
+      if (!idleNow()) {
+        idleSince = 0
+        return
+      }
+      if (!idleSince) idleSince = Date.now()
+      if (Date.now() - idleSince < 2500) return
+      const st = store.getState()
+      if (st.phase !== 'offline') {
+        sessionStorage.setItem(RESUME_KEY, JSON.stringify({ turns: st.turns }))
+      }
+      location.reload()
+    }, 500)
+
+    // Coming back from such a reload: put the transcript back and power up
+    // without waiting for a click. Audio may stay locked until the first touch
+    // (the browser's rule, not ours); sfx.unlockAudio tolerates that.
+    const saved = sessionStorage.getItem(RESUME_KEY)
+    if (saved) {
+      sessionStorage.removeItem(RESUME_KEY)
+      try {
+        const { turns } = JSON.parse(saved) as { turns?: Turn[] }
+        for (const turn of turns ?? []) store.getState().pushTurn(turn)
+      } catch {
+        /* a transcript is a nicety; carry on without it */
+      }
+      void powerOn(true)
+    }
+    return () => {
+      unsub()
+      window.clearInterval(tick)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // -- clap to start --------------------------------------------------------
 
@@ -598,7 +688,11 @@ export default function App() {
         silence()
         const demo = createSpeaker()
         speaker.current = demo
-        demo.say(`Voice set to ${name.replace(/\(.*?\)/g, '').trim()}. At your service, sir.`)
+        demo.say(
+          LANG === 'tr'
+            ? `Ses ${name.replace(/\(.*?\)/g, '').trim()} olarak ayarlandı. Emrinizdeyim efendim.`
+            : `Voice set to ${name.replace(/\(.*?\)/g, '').trim()}. At your service, sir.`,
+        )
         void demo.end()
         return
       }
@@ -623,8 +717,8 @@ export default function App() {
                 .getState()
                 .setError(
                   err?.name === 'NotAllowedError'
-                    ? 'Camera access denied — gesture control is unavailable.'
-                    : `Gesture control failed to start: ${err?.message ?? err}`,
+                    ? tr('Camera access denied — gesture control is unavailable.', 'Kamera erişimi reddedildi — el kontrolü kullanılamıyor.')
+                    : `${tr('Gesture control failed to start', 'El kontrolü başlatılamadı')}: ${err?.message ?? err}`,
                 )
             })
         }
@@ -640,13 +734,17 @@ export default function App() {
         silence()
         const t = createSpeaker()
         speaker.current = t
-        t.say('Audio test. If you can hear this, speech output is working, sir.')
+        t.say(
+          LANG === 'tr'
+            ? 'Ses testi. Bunu duyuyorsanız ses çıkışı çalışıyor efendim.'
+            : 'Audio test. If you can hear this, speech output is working, sir.',
+        )
         void t.end().then(() => {
           const d = (window as unknown as Record<string, Record<string, unknown>>).__tts
           console.info('[jarvis] audio test →', d)
           if (d && d.started === 0 && d.rescued === 0) {
             store.getState().setError(
-              `No sound produced. engine=${d.engine} voice=${d.voice} error=${d.lastError || 'none'}`,
+              `${tr('No sound produced.', 'Ses üretilemedi.')} engine=${d.engine} voice=${d.voice} error=${d.lastError || 'none'}`,
             )
           }
         })

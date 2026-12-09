@@ -10,7 +10,7 @@
  * browser, send things): `npm start -- --writes`.
  */
 
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import process from 'node:process'
 import { cpSync, existsSync, mkdirSync } from 'node:fs'
 
@@ -44,6 +44,21 @@ function vendorWasm() {
   }
 }
 
+/**
+ * Local settings (JARVIS_LANG, JARVIS_ALLOW_WRITES, …) from .env.local, which
+ * git ignores. Vite reads the same file for the VITE_* half itself; the bridge
+ * does not, so load it here and the child inherits it. A variable already set
+ * in the shell wins — loadEnvFile never overwrites.
+ */
+if (existsSync('.env.local')) {
+  try {
+    process.loadEnvFile('.env.local')
+    console.log('  loaded settings from .env.local')
+  } catch (err) {
+    console.warn(`  could not read .env.local: ${err.message}`)
+  }
+}
+
 const writes = process.argv.includes('--writes')
 
 // A dim label per process, so the interleaved logs stay readable.
@@ -57,7 +72,7 @@ const paint = (tag, colour) => (line) =>
 
 const children = []
 
-function run(name, command, args, colour, env) {
+function run(name, command, args, colour, env, onExit) {
   const label = paint(name, colour)
   const child = spawn(command, args, {
     env: { ...process.env, ...env },
@@ -66,6 +81,10 @@ function run(name, command, args, colour, env) {
   child.stdout.on('data', (d) => process.stdout.write(label(d) + '\n'))
   child.stderr.on('data', (d) => process.stderr.write(label(d) + '\n'))
   child.on('exit', (code) => {
+    const i = children.indexOf(child)
+    if (i >= 0) children.splice(i, 1)
+    // A bridge restarting for a self-update is replaced, not mourned.
+    if (!stopping && onExit?.(code)) return
     // If either half dies the other is useless, so take the whole thing down
     // rather than leave a half-running app that looks alive but cannot answer.
     console.log(`\x1b[${colour}m${name}\x1b[0m exited (${code}); stopping the rest.`)
@@ -73,6 +92,53 @@ function run(name, command, args, colour, env) {
   })
   children.push(child)
   return child
+}
+
+/**
+ * The bridge, kept alive across self-updates.
+ *
+ * Exit code 75 is the bridge asking to be replaced: JARVIS changed his own
+ * code and the new version has to be loaded (bridge/selfupdate.mjs). Anything
+ * else still stops everything, as before — with one exception. If a bridge that
+ * was just restarted for an update dies straight away, the update broke it; if
+ * the newest commit is one JARVIS made ("jarvis: …"), revert it and try again,
+ * so a bad self-edit cannot leave him unable to start.
+ */
+const RESTART_CODE = 75
+const CRASH_WINDOW_MS = 20_000
+
+function startBridge(env, { afterUpdate = false, rolledBack = false } = {}) {
+  const started = Date.now()
+  run('bridge', 'node', ['bridge/server.mjs'], '36', env, (code) => {
+    if (code === RESTART_CODE) {
+      console.log('\x1b[36mbridge\x1b[0m restarting with the updated code')
+      startBridge(env, { afterUpdate: true })
+      return true
+    }
+    // Only a real crash (non-zero exit code) counts. A signal — Ctrl-C reaches
+    // the bridge directly, as part of the terminal's process group — gives
+    // null, and must never revert a commit on its way out.
+    const crashed = typeof code === 'number' && code !== 0
+    const early = Date.now() - started < CRASH_WINDOW_MS
+    if (afterUpdate && crashed && early && !rolledBack && revertSelfEdit()) {
+      startBridge(env, { afterUpdate: true, rolledBack: true })
+      return true
+    }
+    return false
+  })
+}
+
+function revertSelfEdit() {
+  const head = spawnSync('git', ['log', '-1', '--format=%s'], { encoding: 'utf8' })
+  const subject = head.stdout?.trim() ?? ''
+  if (!subject.startsWith('jarvis:')) return false
+  console.warn(`\x1b[36mbridge\x1b[0m failed after "${subject}" — reverting it`)
+  const res = spawnSync('git', ['revert', '--no-edit', 'HEAD'], { encoding: 'utf8' })
+  if (res.status !== 0) {
+    console.warn(`  revert failed: ${res.stderr?.trim()}`)
+    return false
+  }
+  return true
 }
 
 let stopping = false
@@ -114,7 +180,7 @@ if (port) {
 vendorWasm()
 
 console.log('\nJ.A.R.V.I.S. starting — the brain and the face.\n')
-run('bridge', 'node', ['bridge/server.mjs'], '36', bridgeEnv)
+startBridge(bridgeEnv)
 // npm is a shell script on most systems; call the vite binary directly so we do
 // not need shell:true (which would break the argument handling above).
 run('face', process.execPath, ['node_modules/vite/bin/vite.js'], '35', {})
