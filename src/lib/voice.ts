@@ -378,6 +378,8 @@ export const diag = {
   restarts: 0,
   /** Milliseconds the last transcription round-trip took. */
   idleMs: 0,
+  /** Wait before the next browser recogniser session; grows while it keeps failing. */
+  retryMs: 80,
 }
 
 /** Record why a transcript went nowhere. Silence always has a reason; this is
@@ -616,7 +618,17 @@ async function startElevenVoice(h: VoiceHandlers): Promise<Voice> {
  * between "the wake word stopped working halfway through the lesson" and an
  * assistant that keeps listening.
  */
+/**
+ * The browser loop that is listening now. Safari's dictation service takes one
+ * recogniser at a time: a second one — a reboot of the voice loop that did not
+ * stop the first, a reload racing the old page — aborts the first, which
+ * restarts and aborts the second, and the two keep each other deaf forever
+ * (thousands of sessions, "kAFAssistantErrorDomain 7"). Only ever one.
+ */
+let activeBrowserVoice: Voice | null = null
+
 function startBrowserVoice(h: VoiceHandlers): Voice {
+  activeBrowserVoice?.stop()
   const Ctor =
     (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition
   if (!Ctor) {
@@ -649,6 +661,13 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
   // Safari stops listening while its window is hidden ("Page is not visible
   // to user"). That is not a refusal: wait, and pick up again when it shows.
   let hidden = false
+  // How long to wait before the next session. A session that dies at once
+  // without hearing anything means the service is not ready — hammering it
+  // every 80ms keeps it that way — so the wait doubles, up to a few seconds,
+  // and drops back the moment something is heard.
+  let retryMs = 80
+  let sessionStart = 0
+  let heardThisSession = false
 
   /** Same assembly rules as the premium path — a pause is not a full stop. */
   const assemble = makeAssembler({
@@ -732,6 +751,9 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
 
   const onResult = (e: any) => {
     touch()
+    heardThisSession = true
+    retryMs = 80
+    diag.lastError = ''
     const mode = h.mode()
     diag.mode = mode
     if (mode === 'deaf') {
@@ -821,6 +843,8 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
     rec.onstart = () => {
       seen = []
       spent = []
+      sessionStart = Date.now()
+      heardThisSession = false
       running = true
       diag.running = true
       diag.sessions++
@@ -856,13 +880,24 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
       diag.running = false
       touch()
       rec = null
-      if (!stopped && !hidden) setTimeout(spin, 80)
+      if (stopped || hidden) return
+      if (!heardThisSession && Date.now() - sessionStart < 1500) {
+        retryMs = Math.min(retryMs * 2, 3000)
+      } else {
+        retryMs = 80
+      }
+      diag.retryMs = retryMs
+      setTimeout(spin, retryMs)
     }
+    sessionStart = Date.now()
+    heardThisSession = false
     try {
       rec.start()
     } catch {
       running = false
-      setTimeout(spin, 250)
+      rec = null
+      retryMs = Math.min(retryMs * 2, 3000)
+      setTimeout(spin, retryMs)
     }
   }
 
@@ -902,8 +937,9 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
     spin()
   }, 5000)
 
-  return {
+  const self: Voice = {
     stop: () => {
+      if (activeBrowserVoice === self) activeBrowserVoice = null
       stopped = true
       clearInterval(health)
       document.removeEventListener('visibilitychange', shown)
@@ -919,4 +955,6 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
     },
     live: () => running,
   }
+  activeBrowserVoice = self
+  return self
 }
