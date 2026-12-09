@@ -2,7 +2,9 @@
  * JARVIS as Berat's working assistant: skills, sub-agents, Codex, the screen,
  * documents — and repairing himself when something breaks.
  *
- * Skills come from the user's installed Claude skills (~/.claude/skills/synced).
+ * Skills come from the user's installed Claude skills: the ones synced from the
+ * account (~/.claude/skills/synced) and ones installed locally beside them
+ * (~/.claude/skills/<name>, e.g. agent-reach).
  * They are copied, not linked, into a local plugin under ~/.jarvis: the tool
  * policy refuses every path under ~/.claude (it holds the login), and a skill
  * whose scripts resolve there would be unreadable. Re-copied on every start so
@@ -16,7 +18,8 @@ import { SELF_DIR, RESTART_FLAG } from './selfupdate.mjs'
 
 const STATE_DIR = join(homedir(), '.jarvis')
 const PLUGIN_DIR = join(STATE_DIR, 'plugin')
-const SYNCED = join(homedir(), '.claude', 'skills', 'synced')
+const SKILLS_HOME = join(homedir(), '.claude', 'skills')
+const SYNCED = join(SKILLS_HOME, 'synced')
 export const SCREEN_TOOL = join(SELF_DIR, 'bridge', 'bin', 'ekran')
 export const OUTPUT_DIR = join(homedir(), 'Documents', 'Jarvis')
 
@@ -30,7 +33,7 @@ const SKIP = new Set(['built-in-browser', 'chrome-browser', 'computer-use', 'mor
 /** Build the local skills plugin. Returns its SDK config, or null if none. */
 export function skillsPlugin() {
   try {
-    if (!existsSync(SYNCED)) return null
+    if (!existsSync(SKILLS_HOME)) return null
     rmSync(join(PLUGIN_DIR, 'skills'), { recursive: true, force: true })
     mkdirSync(join(PLUGIN_DIR, '.claude-plugin'), { recursive: true })
     mkdirSync(join(PLUGIN_DIR, 'skills'), { recursive: true })
@@ -39,13 +42,20 @@ export function skillsPlugin() {
       JSON.stringify({ name: 'berat', description: "Berat's installed skills for JARVIS", version: '1.0.0' }, null, 2),
     )
     const copied = []
-    for (const account of readdirSync(SYNCED, { withFileTypes: true })) {
-      if (!account.isDirectory() || account.name.startsWith('.')) continue
-      const root = join(SYNCED, account.name)
+    const take = (root) => {
       for (const name of readdirSync(root)) {
-        if (SKIP.has(name) || !existsSync(join(root, name, 'SKILL.md'))) continue
+        if (SKIP.has(name) || copied.includes(name) || !existsSync(join(root, name, 'SKILL.md'))) continue
         cpSync(join(root, name), join(PLUGIN_DIR, 'skills', name), { recursive: true, dereference: true })
         copied.push(name)
+      }
+    }
+    // Locally installed skills first, so one installed by hand wins over a
+    // synced copy of the same name.
+    take(SKILLS_HOME)
+    if (existsSync(SYNCED)) {
+      for (const account of readdirSync(SYNCED, { withFileTypes: true })) {
+        if (!account.isDirectory() || account.name.startsWith('.')) continue
+        take(join(SYNCED, account.name))
       }
     }
     if (!copied.length) return null
@@ -62,7 +72,8 @@ export const AGENTS = {
   arastirmaci: {
     description:
       'Researcher. Use for anything needing several searches or sources: comparisons, ' +
-      'market or product research, fact-finding, literature. Returns a concise brief.',
+      'market or product research, fact-finding, literature, social media and platforms ' +
+      '(agent-reach skill). Returns a concise brief.',
     prompt:
       'You research for JARVIS, the voice assistant of Berat (Turkish). Use the deep-research ' +
       'skill when the question is broad. Search widely, read primary sources, cross-check. ' +
@@ -110,7 +121,12 @@ Act; don't explain what you could do. Keep every spoken reply short even when th
 work behind it is long.
 
 - Skills: you have Berat's installed skills (pdf, docx, xlsx, pptx, deep-research,
-  skill-creator, google-workspace, docs). Use the Skill tool when a task matches one.
+  agent-reach, skill-creator, google-workspace, docs). Use the Skill tool when a
+  task matches one.
+- Social media and platforms: agent-reach (\`${join(homedir(), '.local', 'bin', 'agent-reach')}\`)
+  reads X/Twitter, Reddit, YouTube (subtitles), LinkedIn, Instagram, Facebook,
+  GitHub and the web, read-only. Load its skill before using it. It never posts,
+  logs in or asks for passwords; a channel that needs a login says so — tell Berat.
 - Sub-agents: hand long or multi-step work to an agent with the Agent tool —
   "arastirmaci" (research), "gelistirici" (code, can use Codex), "belgeci"
   (PDF / Word / Excel / PowerPoint). Say one short line first ("Araştırıyorum
