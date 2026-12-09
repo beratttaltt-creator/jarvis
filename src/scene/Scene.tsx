@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { Canvas, useFrame } from '@react-three/fiber'
+import { useEffect, useMemo } from 'react'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import {
   EffectComposer,
   Bloom,
@@ -13,6 +13,7 @@ import { Core } from './Core'
 import { Particles } from './Particles'
 import { Orbits } from './Orbits'
 import { useStore, phaseColor, accentFor, type Phase } from '../store'
+import { LITE_GRAPHICS } from '../config'
 
 /** Rings spin harder while JARVIS is working — reads as effort. */
 const spinFor: Record<Phase, number> = {
@@ -192,14 +193,36 @@ function Rig() {
   )
 }
 
+/**
+ * Drive rendering at a fixed, lower rate. With frameloop="demand" nothing draws
+ * unless asked; this asks LITE_FPS times a second. On an old integrated GPU the
+ * difference between 60 and 30 fps is the difference between the whole machine
+ * stuttering and not — the GPU is shared with WindowServer and every other app.
+ */
+const LITE_FPS = 30
+function Throttle() {
+  const invalidate = useThree((s) => s.invalidate)
+  useEffect(() => {
+    const id = window.setInterval(() => invalidate(), 1000 / LITE_FPS)
+    return () => window.clearInterval(id)
+  }, [invalidate])
+  return null
+}
+
 export function Scene() {
   return (
     <Canvas
       className="scene"
       camera={{ position: [0, 0, 6.2], fov: 45 }}
-      gl={{ antialias: true, alpha: true }}
-      dpr={[1, 2]}
+      gl={{
+        antialias: !LITE_GRAPHICS,
+        alpha: true,
+        powerPreference: LITE_GRAPHICS ? 'low-power' : 'default',
+      }}
+      dpr={LITE_GRAPHICS ? 1 : [1, 2]}
+      frameloop={LITE_GRAPHICS ? 'demand' : 'always'}
     >
+      {LITE_GRAPHICS && <Throttle />}
       <Rig />
       {/*
         multisampling={0} on purpose. The default is 8, which allocates a
@@ -216,6 +239,20 @@ export function Scene() {
         add a <ToneMapping mode={ToneMappingMode.ACES_FILMIC} /> effect at the
         end of this chain rather than touching the renderer.
       */}
+      {LITE_GRAPHICS ? (
+        // Bloom carries the look; the rest is seasoning a weak GPU can skip.
+        // Half resolution is invisible on a blur and quarters its cost.
+        <EffectComposer multisampling={0} resolutionScale={0.5}>
+          <Bloom
+            intensity={1.15}
+            luminanceThreshold={0.22}
+            luminanceSmoothing={0.85}
+            mipmapBlur
+            radius={0.72}
+          />
+          <Vignette eskil={false} offset={0.22} darkness={0.95} />
+        </EffectComposer>
+      ) : (
       <EffectComposer multisampling={0}>
         {/* Bloom is what turns additive lines into "hologram". */}
         <Bloom
@@ -235,6 +272,7 @@ export function Scene() {
         <Noise opacity={0.035} blendFunction={BlendFunction.OVERLAY} />
         <Vignette eskil={false} offset={0.22} darkness={0.95} />
       </EffectComposer>
+      )}
     </Canvas>
   )
 }

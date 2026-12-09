@@ -2,13 +2,15 @@ import { useRef, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { Drive } from './Scene'
+import { LITE_GRAPHICS } from '../config'
 
 /**
  * A shell of points around the core. Each one drifts on its own orbit and gets
  * pushed outward by loudness, so the whole cloud expands when JARVIS speaks.
  */
 
-const COUNT = 4000
+/** Fewer on old machines — see LITE_GRAPHICS. */
+const COUNT = LITE_GRAPHICS ? 1200 : 4000
 
 const vertex = /* glsl */ `
   uniform float uTime;

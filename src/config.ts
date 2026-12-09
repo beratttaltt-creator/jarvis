@@ -66,6 +66,28 @@ export const LANG: 'tr' | 'en' = choice(
 /** BCP-47 tag for SpeechRecognition and speechSynthesis. */
 export const SPEECH_LANG = LANG === 'tr' ? 'tr-TR' : 'en-GB'
 
+/**
+ * How much the 3D interface may cost.
+ *
+ *   'full' — everything: 4000 particles, bloom, chromatic aberration, grain,
+ *            antialiasing, retina resolution, 60 fps.
+ *   'lite' — for old laptops and integrated GPUs: fewer particles, bloom only
+ *            at half resolution, 1x resolution, 30 fps. Looks nearly the same
+ *            and keeps the rest of the machine responsive.
+ *   'auto' (default) — lite on 4 or fewer CPU threads, full otherwise.
+ */
+const graphicsChoice = choice(
+  'VITE_JARVIS_GRAPHICS',
+  import.meta.env.VITE_JARVIS_GRAPHICS,
+  ['auto', 'lite', 'full'] as const,
+  'auto',
+)
+export const LITE_GRAPHICS =
+  graphicsChoice === 'lite' ||
+  (graphicsChoice === 'auto' &&
+    typeof navigator !== 'undefined' &&
+    (navigator.hardwareConcurrency || 8) <= 4)
+
 /** Interface text in the active language: t('Close', 'Kapat'). */
 export const t = (en: string, tr: string): string => (LANG === 'tr' ? tr : en)
 
